@@ -193,10 +193,7 @@
         <label>Manual Lot</label>
         <input id="manual_lot" type="number" step="0.01" value="0.01">
       </div>
-      <div>
-        <label>MT5 Narx Offset</label>
-        <input id="price_offset" type="number" step="0.1" value="0">
-      </div>
+      <input id= type="hidden" value="0">
     </div>
     <button class="btn-analyze" onclick="runAnalyze()">TO‘LIQ PRO TAHLIL + GRAFIK</button>
   </div>
@@ -743,7 +740,7 @@ function useSignal() {
   if (!lastResult) return;
   const dir = (lastResult.signal === "BUY" || lastResult.signal === "SELL") ? lastResult.signal : lastResult.direction;
   if (!Array.isArray(activeSignals)) activeSignals = [];
-  const off = parseFloat((document.getElementById("price_offset") || {}).value || 0) || 0;
+  const off = parseFloat((document.getElementById() || {}).value || 0) || 0;
   activeSignals.unshift({
     id: Date.now() + Math.floor(Math.random() * 10000),
     symbol: lastResult.symbol,
@@ -903,7 +900,7 @@ function renderStats() {
 
 
 // BARCHA FORM SOZLAMALARINI DOIMIY SAQLASH (ilova yopilsa ham yo'qolmaydi)
-const FORM_IDS = ["symbol", "timeframe", "lot_mode", "balance", "risk_percent", "manual_lot", "price_offset"];
+const FORM_IDS = ["symbol", "timeframe", "lot_mode", "balance", "risk_percent", "manual_lot"];
 
 function saveFormState() {
   const st = {};
@@ -935,10 +932,7 @@ FORM_IDS.forEach(id => {
 loadFormState();
 
 // Har bir order o'zining ochilgan paytdagi offseti bilan tekshiriladi
-function getOrderOffset(sym) {
-  const el = document.getElementById("price_offset");
-  return parseFloat(el ? el.value : 0) || 0;
-}
+function getOrderOffset() { return 0; }
 
 // Ekran o'chib qolmasligi uchun Wake Lock (ilova ochiq turganda)
 let wakeLockObj = null;
@@ -970,9 +964,15 @@ async function monitorActiveOrders() {
     const uniqueSyms = [...new Set(activeSignals.map(s => s.symbol))];
     for (const sym of uniqueSyms) {
       try {
-        const symSig = activeSignals.find(s => s.symbol === sym);
-        const symOff = (symSig && typeof symSig.offset === "number") ? symSig.offset : offset;
-        const candles = await fetchCandles(sym, "M1", symOff);
+        if (sym === "XAUUSD" && typeof getGoldSpot === "function") {
+          const sp = await getGoldSpot();
+          if (!isNaN(sp) && sp > 1000) {
+            const p = +sp.toFixed(2);
+            checkActiveHit(sym, p, p, p);
+            continue;
+          }
+        }
+        const candles = await fetchCandles(sym, "M1", 0);
         if (!candles.length) continue;
         const last = candles[candles.length - 1];
         checkActiveHit(sym, last.close, last.high, last.low);
@@ -999,20 +999,33 @@ async function liveTickLoop() {
   tickBusy = true;
   try {
     const symEl = document.getElementById("symbol");
-    const offEl = document.getElementById("price_offset");
+    const offEl = document.getElementById();
     if (!symEl) return;
     const sym = symEl.value;
     const off = parseFloat(offEl ? offEl.value : 0) || 0;
     const ticker = YAHOO_MAP[sym] || "GC=F";
     const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d`);
     const json = await res.json();
-    const livePrice = +(json.chart.result[0].meta.regularMarketPrice + off).toFixed(5);
+    let livePrice = +(json.chart.result[0].meta.regularMarketPrice).toFixed(5); if (sym === "XAUUSD") { try { const sp = await getGoldSpot(); if (!isNaN(sp) && sp > 1000) livePrice = +sp.toFixed(2); } catch(e){} }
     if (!isNaN(livePrice)) {
       const last = chartState.candles[chartState.candles.length - 1];
       last.close = livePrice;
       if (livePrice > last.high) last.high = livePrice;
       if (livePrice < last.low) last.low = livePrice;
       renderChart();
+      // Orderlar bo'limidagi joriy narxni ham shu zahoti yangilash
+      if (Array.isArray(activeSignals) && activeSignals.length) {
+        let changed = false;
+        activeSignals.forEach(s => {
+          if (s.symbol === sym) {
+            s.current_price = livePrice;
+            changed = true;
+          }
+        });
+        if (changed && document.getElementById("ordersView").style.display === "block") {
+          renderOrders();
+        }
+      }
     }
   } catch (e) {} finally { tickBusy = false; }
 }
@@ -1072,6 +1085,37 @@ setTimeout(() => {
     };
   }
 })();
+
+
+
+
+// XAUUSD uchun REAL SPOT NARX (Gold-API - 0 offset, MT5 bilan mos)
+async function getGoldSpot() {
+  const res = await fetch("https://api.gold-api.com/price/XAU");
+  const j = await res.json();
+  return parseFloat(j.price);
+}
+
+const _baseFetchCandles = fetchCandles;
+fetchCandles = async function(symbol, tf, offset) {
+  const candles = await _baseFetchCandles(symbol, tf, 0);
+  if (symbol === "XAUUSD" && candles.length) {
+    try {
+      const spot = await getGoldSpot();
+      if (!isNaN(spot) && spot > 1000) {
+        const diff = spot - candles[candles.length - 1].close;
+        return candles.map(c => ({
+          ...c,
+          open: +(c.open + diff).toFixed(2),
+          high: +(c.high + diff).toFixed(2),
+          low: +(c.low + diff).toFixed(2),
+          close: +(c.close + diff).toFixed(2)
+        }));
+      }
+    } catch (e) {}
+  }
+  return candles;
+};
 
 </script>
 </body>
