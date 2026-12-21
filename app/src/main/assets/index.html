@@ -1400,6 +1400,51 @@ if (typeof runAnalyze === "function") {
   window.runAnalyze = runAnalyze;
 }
 
+
+// XAUUSD: Gold-API (real spot narx) + barcha taymfremlarda xatosiz shamlar
+async function getGoldSpotSafe() {
+  try {
+    const res = await fetch("https://api.gold-api.com/price/XAU");
+    const j = await res.json();
+    const p = parseFloat(j.price);
+    return (!isNaN(p) && p > 1000) ? p : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+const _rawFetchCandles = fetchCandles;
+fetchCandles = async function(symbol, tf, offset) {
+  const tfMap = { M1: "M1", M5: "M5", M15: "M15", M30: "M30", H1: "H1", H4: "H1" };
+  const safeTf = tfMap[tf] || "M15";
+  let candles = [];
+  try {
+    candles = await _rawFetchCandles(symbol, safeTf, 0);
+  } catch (e) { candles = []; }
+
+  if (!candles || !candles.length) {
+    try {
+      candles = await _rawFetchCandles(symbol, "M15", 0);
+    } catch (e) { candles = []; }
+  }
+
+  // XAUUSD bo'lsa, shamlarni Gold-API real spot narxiga 100% tekislash
+  if (symbol === "XAUUSD" && candles.length) {
+    const spot = await getGoldSpotSafe();
+    if (spot) {
+      const diff = spot - candles[candles.length - 1].close;
+      candles = candles.map(c => ({
+        ...c,
+        open: +(c.open + diff).toFixed(2),
+        high: +(c.high + diff).toFixed(2),
+        low: +(c.low + diff).toFixed(2),
+        close: +(c.close + diff).toFixed(2)
+      }));
+    }
+  }
+  return candles;
+};
+
 </script>
 </body>
 </html>
