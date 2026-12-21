@@ -65,7 +65,7 @@
   <div class="card">
     <h2>MT5 AI Bot v3.0 PRO <span id="statusBadge" class="badge off">TO‘XTATILGAN</span></h2>
     <div id="sessionInfo" class="meta" style="margin-bottom:4px;">Sessiya: tekshirilmoqda...</div>
-    <button id="toggleBtn" class="btn-start" onclick="toggleBot()">AVTO-TAHLILNI BOSHLASH (30s)</button>
+    <button id="toggleBtn" class="btn-start" onclick="toggleBot()">AVTO-TAHLILNI BOSHLASH (10s)</button>
   </div>
 
   <div class="card">
@@ -114,6 +114,17 @@
       </div>
     </div>
     <button class="btn-analyze" onclick="runAnalyze()">TO‘LIQ PRO TAHLIL + GRAFIK</button>
+  </div>
+
+  <div class="card" id="ddBanner" style="display:none; border-color:#f85149; background:#2b1416;">
+    <h2 style="color:#ff7b72; margin:0;">⛔ KUNLIK ZARAR LIMITI TO‘LDI</h2>
+    <div class="meta" id="ddText" style="color:#ff7b72;">Bugungi zarar limitdan oshdi. Yangi bitim ochmaslik tavsiya etiladi.</div>
+  </div>
+
+  <div class="card" id="scannerCard">
+    <h2>Ko‘p Juftlikli Skaner <span class="badge warn">PRO</span></h2>
+    <button class="btn-gold btn-sm" style="margin-top:0;" onclick="runScanner()">BARCHA JUFTLIKLARNI SKANERLASH</button>
+    <div id="scannerList" class="meta" style="margin-top:8px;">Tugmani bosing — 8 ta juftlik bir vaqtda tekshiriladi.</div>
   </div>
 
   <div class="card" id="chartCard" style="display:none;">
@@ -195,6 +206,13 @@
     <input id="tgChatId" type="text" placeholder="123456789">
     <button class="btn-start btn-sm" onclick="saveTG()">Saqlash</button>
     <div class="meta" id="tgMsg" style="margin-top:6px;"></div>
+  </div>
+  <div class="card">
+    <h2>Kunlik Zarar Limiti (Drawdown)</h2>
+    <label>Maksimal kunlik zarar ($)</label>
+    <input id="maxDailyLoss" type="number" value="30">
+    <button class="btn-start btn-sm" onclick="saveDD()">Saqlash</button>
+    <div class="meta" id="ddMsg" style="margin-top:6px;"></div>
   </div>
 </div>
 
@@ -279,10 +297,10 @@ function toggleBot() {
   if (isRunning) {
     b.className = "badge on"; b.textContent = "LIVE ISHLAMOQDA";
     btn.className = "btn-stop"; btn.textContent = "AVTO-TAHLILNI TO‘XTATISH";
-    runAnalyze(); autoTimer = setInterval(runAnalyze, 30000);
+    runAnalyze(); autoTimer = setInterval(runAnalyze, 10000);
   } else {
     b.className = "badge off"; b.textContent = "TO‘XTATILGAN";
-    btn.className = "btn-start"; btn.textContent = "AVTO-TAHLILNI BOSHLASH (30s)";
+    btn.className = "btn-start"; btn.textContent = "AVTO-TAHLILNI BOSHLASH (10s)";
     clearInterval(autoTimer);
   }
 }
@@ -692,6 +710,72 @@ function renderStats() {
 
 renderMain();
 renderStats();
+
+let maxDailyLoss = parseFloat(localStorage.getItem("mt5_max_dd") || "30");
+document.getElementById("maxDailyLoss").value = maxDailyLoss;
+
+function saveDD() {
+  maxDailyLoss = parseFloat(document.getElementById("maxDailyLoss").value || "30");
+  localStorage.setItem("mt5_max_dd", maxDailyLoss);
+  document.getElementById("ddMsg").textContent = "Saqlandi!";
+  checkDailyDrawdown();
+}
+
+function checkDailyDrawdown() {
+  const cut = Date.now() - 86400000;
+  let dayNet = 0;
+  for (const h of historyList) {
+    if ((h.closed_at || 0) >= cut) dayNet += (h.pnl_usd || 0);
+  }
+  const b = document.getElementById("ddBanner");
+  if (!b) return;
+  if (maxDailyLoss > 0 && dayNet <= -maxDailyLoss) {
+    b.style.display = "block";
+    document.getElementById("ddText").textContent = `Bugungi sof natija: ${dayNet.toFixed(2)}$ (Limit: -${maxDailyLoss}$). Bugun dam olish tavsiya etiladi!`;
+  } else {
+    b.style.display = "none";
+  }
+}
+
+async function runScanner() {
+  const list = document.getElementById("scannerList");
+  const syms = ["XAUUSD", "BTCUSD", "ETHUSD", "GBPUSD", "EURUSD", "GBPJPY", "US30", "NAS100"];
+  const tf = document.getElementById("timeframe").value;
+  list.innerHTML = "Skanerlanmoqda, kuting...";
+  const results = [];
+  for (const s of syms) {
+    try {
+      const c = await fetchCandles(s, tf, 0);
+      const closes = c.map(x => x.close);
+      const e9 = calcEMAArray(closes, 9).at(-1);
+      const e21 = calcEMAArray(closes, 21).at(-1);
+      const e50 = calcEMAArray(closes, 50).at(-1);
+      const rsi = calcRSI(closes, 14);
+      let bull = 0, bear = 0;
+      if (e9 > e21 && e21 > e50) bull += 40;
+      else if (e9 < e21 && e21 < e50) bear += 40;
+      if (rsi < 35) bull += 30; else if (rsi > 65) bear += 30;
+      const dir = bull >= bear ? "BUY" : "SELL";
+      const score = Math.max(bull, bear);
+      const sig = score >= 40 ? dir : "HOLD";
+      results.push({ s, sig, score, rsi, price: closes.at(-1) });
+    } catch (e) {
+      results.push({ s, sig: "XATO", score: 0, rsi: "-", price: "-" });
+    }
+  }
+  results.sort((a, b) => b.score - a.score);
+  list.innerHTML = results.map(r => {
+    const col = r.sig === "BUY" ? "#3fb950" : (r.sig === "SELL" ? "#f85149" : "#d29922");
+    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #21262d;font-size:12px;">
+      <b>${r.s}</b>
+      <span style="color:${col};font-weight:700;">${r.sig} (${r.score}%)</span>
+      <span style="color:#8b949e;">RSI:${r.rsi}</span>
+    </div>`;
+  }).join("");
+}
+
+checkDailyDrawdown();
+
 </script>
 </body>
 </html>
