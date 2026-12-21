@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MT5 AI Bot</title>
+<style>
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; padding: 14px; background: #0d1117; color: #e6edf3; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .tab-btn { padding: 10px; border-radius: 10px; border: 1px solid #30363d; background: #161b22; color: #8b949e; font-weight: 700; font-size: 14px; }
+  .tab-btn.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  h2 { margin: 0 0 10px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .badge { font-size: 11px; padding: 4px 9px; border-radius: 20px; font-weight: 700; }
+  .on { background: #1f6f3d; color: #7ee787; }
+  .off { background: #5a1e1e; color: #ff7b72; }
+  label { display: block; font-size: 12px; color: #8b949e; margin: 8px 0 3px; }
+  select, input { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font-size: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { width: 100%; padding: 11px; border: none; border-radius: 10px; font-size: 14px; font-weight: 700; margin-top: 10px; }
+  .btn-start { background: #238636; color: #fff; }
+  .btn-stop { background: #da3633; color: #fff; }
+  .btn-analyze { background: #1f6feb; color: #fff; }
+  .btn-sm { padding: 8px; font-size: 12px; margin-top: 8px; }
+  .sig-buy { color: #3fb950; font-size: 20px; font-weight: 800; }
+  .sig-sell { color: #f85149; font-size: 20px; font-weight: 800; }
+  .sig-hold { color: #d29922; font-size: 20px; font-weight: 800; }
+  .meta { font-size: 11px; color: #8b949e; margin-top: 3px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; text-align: center; }
+  .box { background: #0d1117; padding: 7px; border-radius: 8px; border: 1px solid #21262d; }
+  .box small { color: #8b949e; display: block; font-size: 10px; }
+  .box b { font-size: 13px; }
+  .active-card { border-color: #1f6feb; background: #111927; }
+  .hist-item { padding: 10px; border-radius: 10px; margin-bottom: 8px; border-left: 4px solid #8b949e; background: #0d1117; font-size: 12px; }
+  .hist-tp { border-left-color: #3fb950; background: #0f2418; }
+  .hist-sl { border-left-color: #f85149; background: #2b1416; }
+  .hist-top { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; }
+  .net-pos { color: #3fb950; font-size: 20px; font-weight: 800; }
+  .net-neg { color: #f85149; font-size: 20px; font-weight: 800; }
+  ul { padding-left: 18px; margin: 8px 0 0; font-size: 12px; color: #c9d1d9; }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button id="tabMain" class="tab-btn active" onclick="switchTab('main')">Asosiy Panel</button>
+  <button id="tabStats" class="tab-btn" onclick="switchTab('stats')">Statistika (PnL)</button>
+</div>
+
+<div id="mainView">
+  <div class="card">
+    <h2>MT5 AI Bot <span id="statusBadge" class="badge off">TO‘XTATILGAN</span></h2>
+    <button id="toggleBtn" class="btn-start" onclick="toggleBot()">AVTO-TAHLILNI BOSHLASH (30s)</button>
+  </div>
+
+  <div class="card">
+    <h2>Sozlamalar</h2>
+    <div class="row">
+      <div>
+        <label>Valyuta juftligi</label>
+        <select id="symbol">
+          <option>XAUUSD</option><option>BTCUSD</option><option>ETHUSD</option>
+          <option>GBPUSD</option><option>GBPJPY</option><option>EURUSD</option>
+          <option>US30</option><option>NAS100</option>
+        </select>
+      </div>
+      <div>
+        <label>Taymfreym</label>
+        <select id="timeframe">
+          <option>M1</option><option>M5</option><option selected>M15</option>
+          <option>M30</option><option>H1</option><option>H4</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Lot rejimi</label>
+        <select id="lot_mode" onchange="toggleLotFields()">
+          <option value="auto">Avtomatik (Risk %)</option>
+          <option value="manual">Qo‘lda (Manual Lot)</option>
+        </select>
+      </div>
+      <div>
+        <label>Balans ($)</label>
+        <input id="balance" type="number" value="1000">
+      </div>
+    </div>
+    <div class="row">
+      <div id="riskBox">
+        <label>Risk (%)</label>
+        <input id="risk_percent" type="number" step="0.1" value="1.0">
+      </div>
+      <div id="manualBox" style="display:none;">
+        <label>Manual Lot</label>
+        <input id="manual_lot" type="number" step="0.01" value="0.05">
+      </div>
+      <div>
+        <label>MT5 Narx Offset (mas: -18)</label>
+        <input id="price_offset" type="number" step="0.1" value="0">
+      </div>
+    </div>
+    <button class="btn-analyze" onclick="runAnalyze()">HOZIR JONLI TAHLIL QILISH</button>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none;">
+    <h2>Real-vaqt Tahlil <span class="meta">Yahoo Live</span></h2>
+    <div id="sigText" class="sig-hold">HOLD</div>
+    <div id="updMeta" class="meta"></div>
+    <div class="grid3">
+      <div class="box"><small>Ishonch</small><b id="confVal">-</b></div>
+      <div class="box"><small>Lot</small><b id="lotVal">-</b></div>
+      <div class="box"><small>RSI</small><b id="rsiVal">-</b></div>
+    </div>
+    <div class="grid3">
+      <div class="box"><small>Entry</small><b id="entryVal">-</b></div>
+      <div class="box"><small>SL</small><b id="slVal">-</b></div>
+      <div class="box"><small>TP1 / TP2</small><b id="tpVal">-</b></div>
+    </div>
+    <ul id="reasonsList"></ul>
+    <button id="lockBtn" class="btn-start btn-sm" style="display:none;" onclick="manualLock()">SHU SIGNALNI FAOL QILIB SAQLASH</button>
+  </div>
+
+  <div class="card active-card" id="activeCard" style="display:none;">
+    <h2>Faol Signal (Ochiq) <span class="badge on">KUZATUVDA</span></h2>
+    <div id="actTitle" class="sig-buy">-</div>
+    <div id="actTime" class="meta">-</div>
+    <div class="grid3">
+      <div class="box"><small>Kirish</small><b id="actEntry">-</b></div>
+      <div class="box"><small>Joriy narx</small><b id="actCur">-</b></div>
+      <div class="box"><small>Lot</small><b id="actLot">-</b></div>
+    </div>
+    <div class="grid3">
+      <div class="box"><small>SL (Stop)</small><b id="actSL" style="color:#f85149;">-</b></div>
+      <div class="box"><small>TP1 (Maqsad)</small><b id="actTP1" style="color:#3fb950;">-</b></div>
+      <div class="box"><small>TP2</small><b id="actTP2" style="color:#3fb950;">-</b></div>
+    </div>
+    <div class="grid3">
+      <button class="btn-start btn-sm" onclick="closeActive('TP')">TP urdi</button>
+      <button class="btn-stop btn-sm" onclick="closeActive('SL')">SL urdi</button>
+      <button class="btn-analyze btn-sm" onclick="closeActive('CLOSED')">Yopish</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Signallar Tarixi <span id="histCount" class="meta">0 ta</span></h2>
+    <div id="historyList"><div class="meta">Hozircha yopilgan signallar yo‘q.</div></div>
+  </div>
+</div>
+
+<div id="statsView" style="display:none;">
+  <div id="statsCards"></div>
+</div>
+
+<script>
+const YAHOO_MAP = {
+  XAUUSD: "GC=F", BTCUSD: "BTC-USD", ETHUSD: "ETH-USD",
+  GBPUSD: "GBPUSD=X", EURUSD: "EURUSD=X", GBPJPY: "GBPJPY=X",
+  US30: "^DJI", NAS100: "^NDX"
+};
+const YAHOO_TF = {
+  M1: ["1m","1d"], M5: ["5m","5d"], M15: ["15m","5d"],
+  M30: ["30m","1mo"], H1: ["60m","1mo"], H4: ["60m","3mo"]
+};
+
+let autoTimer = null;
+let isRunning = false;
+let lastResult = null;
+let activeSignal = JSON.parse(localStorage.getItem("mt5_active") || "null");
+let historyList = JSON.parse(localStorage.getItem("mt5_history") || "[]");
+
+function saveStore() {
+  localStorage.setItem("mt5_active", JSON.stringify(activeSignal));
+  localStorage.setItem("mt5_history", JSON.stringify(historyList.slice(0, 300)));
+}
+
+function switchTab(tab) {
+  document.getElementById("mainView").style.display = tab === "main" ? "block" : "none";
+  document.getElementById("statsView").style.display = tab === "stats" ? "block" : "none";
+  document.getElementById("tabMain").className = tab === "main" ? "tab-btn active" : "tab-btn";
+  document.getElementById("tabStats").className = tab === "stats" ? "tab-btn active" : "tab-btn";
+  if (tab === "stats") renderStats();
+}
+
+function toggleLotFields() {
+  const m = document.getElementById("lot_mode").value;
+  document.getElementById("manualBox").style.display = m === "manual" ? "block" : "none";
+  document.getElementById("riskBox").style.display = m === "auto" ? "block" : "none";
+}
+
+function toggleBot() {
+  isRunning = !isRunning;
+  const b = document.getElementById("statusBadge");
+  const btn = document.getElementById("toggleBtn");
+  if (isRunning) {
+    b.className = "badge on"; b.textContent = "LIVE ISHLAMOQDA";
+    btn.className = "btn-stop"; btn.textContent = "AVTO-TAHLILNI TO‘XTATISH";
+    runAnalyze();
+    autoTimer = setInterval(runAnalyze, 30000);
+  } else {
+    b.className = "badge off"; b.textContent = "TO‘XTATILGAN";
+    btn.className = "btn-start"; btn.textContent = "AVTO-TAHLILNI BOSHLASH (30s)";
+    clearInterval(autoTimer);
+  }
+}
+
+function calcEMA(vals, period) {
+  const k = 2 / (period + 1);
+  let ema = vals[0];
+  for (let i = 1; i < vals.length; i++) ema = vals[i] * k + ema * (1 - k);
+  return ema;
+}
+
+function calcRSI(closes, period = 14) {
+  let gains = 0, losses = 0;
+  for (let i = closes.length - period; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d >= 0) gains += d; else losses += -d;
+  }
+  if (losses === 0) return 100;
+  const rs = (gains / period) / (losses / period);
+  return +(100 - 100 / (1 + rs)).toFixed(2);
+}
+
+function calcATR(candles, period = 14) {
+  let sum = 0;
+  for (let i = candles.length - period; i < candles.length; i++) {
+    const c = candles[i], p = candles[i - 1];
+    sum += Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+  }
+  return +(sum / period).toFixed(5);
+}
+
+function calcPnL(sym, dir, entry, closePrice, lot) {
+  const diff = dir === "BUY" ? (closePrice - entry) : (entry - closePrice);
+  let contract = 100000;
+  if (sym.includes("XAU")) contract = 100;
+  else if (sym.includes("BTC") || sym.includes("ETH") || sym.includes("US30") || sym.includes("NAS100")) contract = 1;
+  else if (sym.includes("JPY")) contract = 1000;
+  return +(diff * contract * (lot || 0.01)).toFixed(2);
+}
+
+async function runAnalyze() {
+  const symbol = document.getElementById("symbol").value;
+  const tf = document.getElementById("timeframe").value;
+  const offset = parseFloat(document.getElementById("price_offset").value || 0);
+  const balance = parseFloat(document.getElementById("balance").value || 1000);
+  const riskPct = parseFloat(document.getElementById("risk_percent").value || 1.0);
+  const lotMode = document.getElementById("lot_mode").value;
+  const manualLot = parseFloat(document.getElementById("manual_lot").value || 0.01);
+
+  document.getElementById("updMeta").textContent = "Yuklanmoqda...";
+  try {
+    const ticker = YAHOO_MAP[symbol] || "GC=F";
+    const [interval, range] = YAHOO_TF[tf] || ["15m", "5d"];
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=${interval}&range=${range}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    const r = json.chart.result[0];
+    const q = r.indicators.quote[0];
+    let candles = [];
+    for (let i = 0; i < r.timestamp.length; i++) {
+      if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
+      candles.push({
+        time: r.timestamp[i],
+        open: +(q.open[i] + offset).toFixed(5),
+        high: +(q.high[i] + offset).toFixed(5),
+        low: +(q.low[i] + offset).toFixed(5),
+        close: +(q.close[i] + offset).toFixed(5)
+      });
+    }
+    if (tf === "H4") {
+      const g = [];
+      for (let i = 0; i < candles.length - 3; i += 4) {
+        const ch = candles.slice(i, i + 4);
+        g.push({
+          time: ch[0].time, open: ch[0].open,
+          high: Math.max(...ch.map(x => x.high)),
+          low: Math.min(...ch.map(x => x.low)),
+          close: ch[ch.length - 1].close
+        });
+      }
+      candles = g;
+    }
+    candles = candles.slice(-60);
+    const last = candles[candles.length - 1];
+    checkActiveHit(symbol, last.close, last.high, last.low);
+
+    const closes = candles.map(c => c.close);
+    const ema9 = calcEMA(closes, 9), ema21 = calcEMA(closes, 21), ema50 = calcEMA(closes, 50);
+    const rsi = calcRSI(closes, 14);
+    const atr = calcATR(candles, 14) || (symbol.includes("XAU") ? 2 : 0.001);
+
+    let bull = 0, bear = 0, reasons = [];
+    if (ema9 > ema21 && ema21 > ema50) { bull += 35; reasons.push("Kuchli o‘sish trendi (EMA9 > EMA21 > EMA50)"); }
+    else if (ema9 < ema21 && ema21 < ema50) { bear += 35; reasons.push("Kuchli pasayish trendi (EMA9 < EMA21 < EMA50)"); }
+    if (rsi < 35) { bull += 25; reasons.push(`RSI (${rsi}) Oversold`); }
+    else if (rsi > 65) { bear += 25; reasons.push(`RSI (${rsi}) Overbought`); }
+
+    const dir = bull >= bear ? "BUY" : "SELL";
+    const conf = Math.min(95, Math.max(bull, bear));
+    const signal = conf >= 60 ? dir : "HOLD";
+    const dec = symbol.includes("XAU") || symbol.includes("BTC") || symbol.includes("ETH") ? 2 : 5;
+    const entry = +last.close.toFixed(dec);
+    const slDist = atr * 1.5;
+    const sl = +(dir === "BUY" ? entry - slDist : entry + slDist).toFixed(dec);
+    const tp1 = +(dir === "BUY" ? entry + slDist * 1.5 : entry - slDist * 1.5).toFixed(dec);
+    const tp2 = +(dir === "BUY" ? entry + slDist * 2.5 : entry - slDist * 2.5).toFixed(dec);
+
+    let lot = manualLot;
+    if (lotMode === "auto") {
+      const riskUsd = balance * (riskPct / 100);
+      const contract = symbol.includes("XAU") ? 100 : (symbol.includes("BTC") || symbol.includes("ETH") ? 1 : 100000);
+      lot = Math.max(0.01, +(riskUsd / (Math.max(slDist, 0.0001) * contract)).toFixed(2));
+    }
+
+    lastResult = { symbol, timeframe: tf, signal, direction: dir, confidence: conf, lot, rsi, entry, sl, tp1, tp2, reasons };
+    if (!activeSignal && (signal === "BUY" || signal === "SELL")) lockSignal(lastResult);
+    renderMain();
+  } catch (e) {
+    document.getElementById("resultCard").style.display = "block";
+    document.getElementById("sigText").textContent = "XATO";
+    document.getElementById("sigText").className = "sig-sell";
+    document.getElementById("reasonsList").innerHTML = `<li>Internet yoki API xatosi: ${e.message}</li>`;
+  }
+}
+
+function lockSignal(d) {
+  const dir = (d.signal === "BUY" || d.signal === "SELL") ? d.signal : d.direction;
+  activeSignal = { ...d, direction: dir, current_price: d.entry, opened_at: Date.now(), opened_str: new Date().toLocaleString() };
+  saveStore();
+  renderMain();
+}
+
+function manualLock() { if (!activeSignal && lastResult) lockSignal(lastResult); }
+
+function checkActiveHit(symbol, price, high, low) {
+  if (!activeSignal || activeSignal.symbol !== symbol) return;
+  activeSignal.current_price = price;
+  const { direction: d, sl, tp1 } = activeSignal;
+  if (d === "BUY") {
+    if (low <= sl) closeActive("SL", sl);
+    else if (high >= tp1) closeActive("TP", tp1);
+  } else {
+    if (high >= sl) closeActive("SL", sl);
+    else if (low <= tp1) closeActive("TP", tp1);
+  }
+  saveStore();
+}
+
+function closeActive(status, forcedPrice) {
+  if (!activeSignal) return;
+  const cp = forcedPrice ?? (status === "TP" ? activeSignal.tp1 : (status === "SL" ? activeSignal.sl : activeSignal.current_price));
+  const pnl = calcPnL(activeSignal.symbol, activeSignal.direction, activeSignal.entry, cp, activeSignal.lot);
+  historyList.unshift({
+    ...activeSignal, status, close_price: cp, pnl_usd: pnl,
+    closed_at: Date.now(), closed_str: new Date().toLocaleString()
+  });
+  activeSignal = null;
+  saveStore();
+  renderMain();
+  renderStats();
+}
+
+function renderMain() {
+  if (lastResult) {
+    const d = lastResult;
+    document.getElementById("resultCard").style.display = "block";
+    const s = document.getElementById("sigText");
+    s.textContent = `${d.symbol} (${d.timeframe}) — ${d.signal}`;
+    s.className = d.signal === "BUY" ? "sig-buy" : (d.signal === "SELL" ? "sig-sell" : "sig-hold");
+    document.getElementById("updMeta").textContent = "Yangilandi: " + new Date().toLocaleTimeString();
+    document.getElementById("confVal").textContent = d.confidence + "%";
+    document.getElementById("lotVal").textContent = d.lot;
+    document.getElementById("rsiVal").textContent = d.rsi;
+    document.getElementById("entryVal").textContent = d.entry;
+    document.getElementById("slVal").textContent = d.sl;
+    document.getElementById("tpVal").textContent = `${d.tp1} / ${d.tp2}`;
+    document.getElementById("reasonsList").innerHTML = d.reasons.map(x => `<li>${x}</li>`).join("");
+    document.getElementById("lockBtn").style.display = (!activeSignal && d.direction) ? "block" : "none";
+  }
+  const ac = document.getElementById("activeCard");
+  if (activeSignal) {
+    ac.style.display = "block";
+    const t = document.getElementById("actTitle");
+    t.textContent = `${activeSignal.symbol} (${activeSignal.timeframe}) — ${activeSignal.direction}`;
+    t.className = activeSignal.direction === "BUY" ? "sig-buy" : "sig-sell";
+    document.getElementById("actTime").textContent = "Ochildi: " + activeSignal.opened_str;
+    document.getElementById("actEntry").textContent = activeSignal.entry;
+    document.getElementById("actCur").textContent = activeSignal.current_price;
+    document.getElementById("actLot").textContent = activeSignal.lot;
+    document.getElementById("actSL").textContent = activeSignal.sl;
+    document.getElementById("actTP1").textContent = activeSignal.tp1;
+    document.getElementById("actTP2").textContent = activeSignal.tp2;
+  } else ac.style.display = "none";
+
+  document.getElementById("histCount").textContent = historyList.length + " ta";
+  document.getElementById("historyList").innerHTML = historyList.length ? historyList.map(h => {
+    const cls = h.status === "TP" ? "hist-tp" : (h.status === "SL" ? "hist-sl" : "");
+    const col = h.status === "TP" ? "#3fb950" : (h.status === "SL" ? "#f85149" : "#8b949e");
+    const pTxt = h.pnl_usd >= 0 ? `+${h.pnl_usd}$` : `${h.pnl_usd}$`;
+    return `<div class="hist-item ${cls}">
+      <div class="hist-top"><span>${h.symbol} (${h.timeframe}) ${h.direction}</span><span style="color:${col}">${h.status} (${pTxt})</span></div>
+      <div>Kirish: <b>${h.entry}</b> → Yopilish: <b>${h.close_price}</b> | Lot: ${h.lot}</div>
+      <div class="meta">SL: ${h.sl} | TP: ${h.tp1} | ${h.closed_str}</div>
+    </div>`;
+  }).join("") : '<div class="meta">Hozircha yopilgan signallar yo‘q.</div>';
+}
+
+function renderStats() {
+  const now = Date.now();
+  const ranges = [
+    ["1 Kunlik Natija (24 soat)", now - 86400000],
+    ["1 Haftalik Natija (7 kun)", now - 7 * 86400000],
+    ["1 Oylik Natija (30 kun)", now - 30 * 86400000],
+    ["Jami Tarix", 0]
+  ];
+  document.getElementById("statsCards").innerHTML = ranges.map(([title, cut]) => {
+    let tp = 0, sl = 0, total = 0, profit = 0, loss = 0;
+    for (const h of historyList) {
+      if ((h.closed_at || 0) < cut) continue;
+      total++;
+      if (h.status === "TP") tp++;
+      else if (h.status === "SL") sl++;
+      if (h.pnl_usd >= 0) profit += h.pnl_usd; else loss += Math.abs(h.pnl_usd);
+    }
+    const net = +(profit - loss).toFixed(2);
+    const wr = (tp + sl) > 0 ? +((tp / (tp + sl)) * 100).toFixed(1) : 0;
+    const sign = net > 0 ? "+" : "";
+    return `<div class="card">
+      <h2>${title} <span class="badge ${net >= 0 ? "on" : "off"}">Winrate: ${wr}%</span></h2>
+      <div class="${net >= 0 ? "net-pos" : "net-neg"}">Sof natija: ${sign}${net}$</div>
+      <div class="grid3">
+        <div class="box"><small>Jami Foyda</small><b style="color:#3fb950;">+${profit.toFixed(2)}$</b></div>
+        <div class="box"><small>Jami Zarar</small><b style="color:#f85149;">-${loss.toFixed(2)}$</b></div>
+        <div class="box"><small>Sof PnL</small><b style="color:${net >= 0 ? "#3fb950" : "#f85149"};">${sign}${net}$</b></div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+renderMain();
+renderStats();
+</script>
+</body>
+</html>
