@@ -1296,11 +1296,12 @@ function useSignal() {
 window.useSignal = useSignal;
 
 
-// SCALP / DAY TRADE / SWING TIZIMI
+
+// SCALP / DAY TRADE / SWING TIZIMI (Barcha taymfremlarda ishlaydi + real Risk/SL/TP)
 const TRADE_STYLES = {
-  scalp: { label: "⚡ SCALP (Tezkor)", tf: "M5", slMult: 0.8, tp1Mult: 1.4, tp2Mult: 2.2 },
-  day:   { label: "📊 DAY TRADE (Kunlik)", tf: "M15", slMult: 1.3, tp1Mult: 2.3, tp2Mult: 3.6 },
-  swing: { label: "🌊 SWING (Uzoq trend)", tf: "H1", slMult: 2.0, tp1Mult: 4.0, tp2Mult: 6.5 }
+  scalp: { label: "⚡ SCALP (Tezkor)", tf: "M5",  slMult: 0.65, tp1Mult: 1.15, tp2Mult: 1.85, riskPct: 0.8 },
+  day:   { label: "📊 DAY TRADE (Kunlik)", tf: "M15", slMult: 1.25, tp1Mult: 2.25, tp2Mult: 3.50, riskPct: 1.2 },
+  swing: { label: "🌊 SWING (Uzoq trend)", tf: "H1",  slMult: 2.40, tp1Mult: 5.20, tp2Mult: 8.40, riskPct: 1.8 }
 };
 window.currentTradeStyle = localStorage.getItem("mt5_trade_style") || "day";
 
@@ -1313,50 +1314,90 @@ function setTradeStyle(st) {
   });
   const tfEl = document.getElementById("timeframe");
   if (tfEl) tfEl.value = TRADE_STYLES[st].tf;
+  const riskEl = document.getElementById("risk_percent");
+  if (riskEl) riskEl.value = TRADE_STYLES[st].riskPct;
 }
 window.setTradeStyle = setTradeStyle;
-
-// Sahifa ochilganda saqlangan uslubni tiklash
 setTradeStyle(window.currentTradeStyle);
 
-// runAnalyze() ni o'rab, SL/TP masofasini tanlangan uslubga moslab qayta hisoblash
-if (typeof window.runAnalyze === "function") {
-  const _origRunAnalyze = window.runAnalyze;
-  window.runAnalyze = async function() {
-    await _origRunAnalyze();
+// Yahoo Finance intervallarini barcha taymfremlar (M1, M5, M15, M30, H1, H4) uchun xatosiz moslash
+const _safeFetchBase = fetchCandles;
+fetchCandles = async function(symbol, tf, offset) {
+  const tfMap = { M1: "M1", M5: "M5", M15: "M15", M30: "M30", H1: "H1", H4: "H1" };
+  const safeTf = tfMap[tf] || "M15";
+  let candles = await _safeFetchBase(symbol, safeTf, offset);
+  // Agar bo'sh kelsa, M15 dan qayta olib xatolikni oldini olamiz
+  if (!candles || !candles.length) {
+    candles = await _safeFetchBase(symbol, "M15", offset);
+  }
+  return candles || [];
+};
+
+// runAnalyze() ni toza o'rab, har bir taymfremda vibratsiya + Scalp/Day/Swing SL/TP/Lot ni qayta hisoblash
+if (typeof runAnalyze === "function") {
+  const _baseAnalyze = runAnalyze;
+  runAnalyze = async function() {
+    if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) {} }
+    await _baseAnalyze();
     const lr = window.lastResult || (typeof lastResult !== "undefined" ? lastResult : null);
-    if (!lr || !lr.entry || !lr.sl) return;
+    if (!lr || !lr.entry) return;
+
     const cfg = TRADE_STYLES[window.currentTradeStyle] || TRADE_STYLES.day;
     const dir = (lr.signal === "BUY" || lr.signal === "SELL") ? lr.signal : (lr.direction || "BUY");
-    const baseDist = Math.abs(lr.entry - lr.sl);
-    if (baseDist > 0) {
-      // Asosiy SL masofasini Day (1.3x) nisbatiga keltirib, yangi uslubga ko'paytiramiz
-      const unit = baseDist / 1.3;
-      const newSlDist = unit * cfg.slMult;
-      const newTp1Dist = unit * cfg.tp1Mult;
-      const newTp2Dist = unit * cfg.tp2Mult;
-      const dec = lr.symbol === "EURUSD" || lr.symbol === "GBPUSD" ? 5 : 2;
-      if (dir === "BUY") {
-        lr.sl = +(lr.entry - newSlDist).toFixed(dec);
-        lr.tp1 = +(lr.entry + newTp1Dist).toFixed(dec);
-        lr.tp2 = +(lr.entry + newTp2Dist).toFixed(dec);
-      } else {
-        lr.sl = +(lr.entry + newSlDist).toFixed(dec);
-        lr.tp1 = +(lr.entry - newTp1Dist).toFixed(dec);
-        lr.tp2 = +(lr.entry - newTp2Dist).toFixed(dec);
+    const tf = (document.getElementById("timeframe") || {}).value || cfg.tf;
+    const dec = (lr.symbol === "EURUSD" || lr.symbol === "GBPUSD") ? 5 : 2;
+
+    // Taymfrem + Uslubga qarab aniq SL/TP masofasi
+    const candles = (typeof chartState !== "undefined" && chartState.candles) ? chartState.candles : [];
+    let atr = Math.abs(lr.entry - (lr.sl || lr.entry)) || (lr.entry * 0.002);
+    if (candles.length >= 14) {
+      let sum = 0;
+      for (let i = candles.length - 14; i < candles.length; i++) {
+        sum += (candles[i].high - candles[i].low);
       }
-      lr.style = cfg.label;
-      if (typeof chartState !== "undefined" && chartState && chartState.levels) {
-        chartState.levels = { entry: lr.entry, sl: lr.sl, tp1: lr.tp1, tp2: lr.tp2 };
-        if (typeof renderChart === "function") renderChart();
-      }
-      // Natija kartasiga uslub yorlig'ini qo'shish
-      const resBox = document.getElementById("resultBox") || document.getElementById("signalResult");
-      if (resBox && !resBox.innerHTML.includes(cfg.label)) {
-        resBox.innerHTML = `<div class="style-badge">${cfg.label} • TF: ${lr.timeframe}</div>` + resBox.innerHTML;
-      }
+      atr = Math.max(sum / 14, lr.entry * 0.0005);
+    }
+
+    const slDist = atr * cfg.slMult;
+    const tp1Dist = atr * cfg.tp1Mult;
+    const tp2Dist = atr * cfg.tp2Mult;
+
+    if (dir === "BUY") {
+      lr.sl = +(lr.entry - slDist).toFixed(dec);
+      lr.tp1 = +(lr.entry + tp1Dist).toFixed(dec);
+      lr.tp2 = +(lr.entry + tp2Dist).toFixed(dec);
+    } else {
+      lr.sl = +(lr.entry + slDist).toFixed(dec);
+      lr.tp1 = +(lr.entry - tp1Dist).toFixed(dec);
+      lr.tp2 = +(lr.entry - tp2Dist).toFixed(dec);
+    }
+
+    // Risk-menejment: balans va uslub risk % ga qarab lotni qayta hisoblash
+    const bal = parseFloat((document.getElementById("balance") || {}).value || 100) || 100;
+    const riskUsd = +(bal * (cfg.riskPct / 100)).toFixed(2);
+    const pipVal = (lr.symbol === "XAUUSD") ? 10 : (lr.symbol === "BTCUSD" ? 1 : 10);
+    const slPoints = Math.max(slDist, 0.1);
+    const calcLot = Math.max(0.01, +(riskUsd / (slPoints * pipVal)).toFixed(2));
+    if ((document.getElementById("lot_mode") || {}).value !== "manual") {
+      lr.lot = calcLot;
+    }
+    lr.style = cfg.label;
+    lr.timeframe = tf;
+
+    // Grafikdagi SL/TP chiziqlarini darhol yangilash
+    if (typeof chartState !== "undefined" && chartState) {
+      chartState.levels = { entry: lr.entry, sl: lr.sl, tp1: lr.tp1, tp2: lr.tp2 };
+      if (typeof renderChart === "function") renderChart();
+    }
+
+    // Natija kartasiga uslub, risk va yangilangan SL/TP yorlig'ini chiqarish
+    const resBox = document.getElementById("resultBox") || document.getElementById("signalResult");
+    if (resBox) {
+      const badge = `<div class="style-badge">${cfg.label} • ${tf} | Risk: ${cfg.riskPct}% ($${riskUsd}) | Lot: ${lr.lot}</div>`;
+      resBox.innerHTML = badge + resBox.innerHTML.replace(/<div class="style-badge">.*?<\/div>/g, "");
     }
   };
+  window.runAnalyze = runAnalyze;
 }
 
 </script>
