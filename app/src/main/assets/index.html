@@ -120,6 +120,23 @@
   .tab-btn { transition: background 0.22s ease, color 0.22s ease, transform 0.15s ease; }
   .tab-btn:active { transform: scale(0.95); }
 
+
+  .style-bar { display: flex; gap: 6px; margin: 8px 0; }
+  .style-btn {
+    flex: 1; padding: 8px 4px; border-radius: 8px; border: 1px solid #30363d;
+    background: #161b22; color: #8b949e; font-size: 12px; font-weight: 700;
+    cursor: pointer; text-align: center; transition: 0.2s;
+  }
+  .style-btn.active {
+    background: #1f6feb; color: #fff; border-color: #388bfd;
+    box-shadow: 0 0 12px rgba(31, 111, 235, 0.35);
+  }
+  .style-badge {
+    display: inline-block; padding: 3px 8px; border-radius: 6px;
+    font-size: 11px; font-weight: 700; background: #21262d; color: #f0b90b;
+    margin-top: 6px;
+  }
+
 </style>
 </head>
 <body>
@@ -163,7 +180,14 @@
           <option>US30</option><option>NAS100</option>
         </select>
       </div>
-      <div>
+      
+<div id="tradeStyleBox" class="style-bar">
+  <button type="button" class="style-btn" data-style="scalp" onclick="setTradeStyle('scalp')">⚡ Scalp</button>
+  <button type="button" class="style-btn active" data-style="day" onclick="setTradeStyle('day')">📊 Day Trade</button>
+  <button type="button" class="style-btn" data-style="swing" onclick="setTradeStyle('swing')">🌊 Swing</button>
+</div>
+
+<div>
         <label>Taymfreym</label>
         <select id="timeframe">
           <option>M1</option><option>M5</option><option selected>M15</option>
@@ -736,32 +760,7 @@ async function runAnalyze() {
   }
 }
 
-function useSignal() {
-  if (!lastResult) return;
-  const dir = (lastResult.signal === "BUY" || lastResult.signal === "SELL") ? lastResult.signal : lastResult.direction;
-  if (!Array.isArray(activeSignals)) activeSignals = [];
-  const off = parseFloat((document.getElementById() || {}).value || 0) || 0;
-  activeSignals.unshift({
-    id: Date.now() + Math.floor(Math.random() * 10000),
-    symbol: lastResult.symbol,
-    timeframe: lastResult.timeframe,
-    direction: dir,
-    entry: lastResult.entry,
-    current_price: lastResult.entry,
-    sl: lastResult.sl,
-    tp1: lastResult.tp1,
-    tp2: lastResult.tp2,
-    lot: parseFloat(document.getElementById("lot_mode").value === "manual" ? document.getElementById("manual_lot").value : lastResult.lot) || 0.01,
-    offset: off,
-    opened_at: Date.now(),
-    opened_str: new Date().toLocaleString()
-  });
-  saveStore();
-  renderOrders();
-  switchTab("orders");
-  saveStore();
-  switchTab("orders");
-}
+
 
 function checkActiveHit(symbol, price, high, low) {
   if (!activeSignals.length) return;
@@ -1116,6 +1115,119 @@ fetchCandles = async function(symbol, tf, offset) {
   }
   return candles;
 };
+
+
+function useSignal() {
+  if (!window.lastResult && typeof lastResult === "undefined") {
+    alert("Avval Analiz tugmasini bosing!");
+    return;
+  }
+  const lr = window.lastResult || lastResult;
+  if (!lr) {
+    alert("Avval Analiz tugmasini bosing!");
+    return;
+  }
+  const dir = (lr.signal === "BUY" || lr.signal === "SELL") ? lr.signal : (lr.direction || "BUY");
+  if (!Array.isArray(window.activeSignals)) {
+    window.activeSignals = (typeof activeSignals !== "undefined" && Array.isArray(activeSignals)) ? activeSignals : [];
+  }
+  const lotModeEl = document.getElementById("lot_mode");
+  const manualLotEl = document.getElementById("manual_lot");
+  const lotVal = (lotModeEl && lotModeEl.value === "manual" && manualLotEl)
+    ? (parseFloat(manualLotEl.value) || 0.01)
+    : (parseFloat(lr.lot) || 0.01);
+
+  const newOrder = {
+    id: Date.now() + Math.floor(Math.random() * 10000),
+    symbol: lr.symbol,
+    timeframe: lr.timeframe,
+    direction: dir,
+    entry: parseFloat(lr.entry),
+    current_price: parseFloat(lr.entry),
+    sl: parseFloat(lr.sl),
+    tp1: parseFloat(lr.tp1),
+    tp2: parseFloat(lr.tp2),
+    lot: lotVal,
+    offset: 0,
+    opened_at: Date.now(),
+    opened_str: new Date().toLocaleString()
+  };
+
+  if (typeof activeSignals !== "undefined" && Array.isArray(activeSignals)) {
+    activeSignals.unshift(newOrder);
+  } else {
+    window.activeSignals.unshift(newOrder);
+  }
+
+  if (typeof saveStore === "function") saveStore();
+  if (typeof renderOrders === "function") renderOrders();
+  if (typeof switchTab === "function") switchTab("orders");
+}
+window.useSignal = useSignal;
+
+
+// SCALP / DAY TRADE / SWING TIZIMI
+const TRADE_STYLES = {
+  scalp: { label: "⚡ SCALP (Tezkor)", tf: "M5", slMult: 0.8, tp1Mult: 1.4, tp2Mult: 2.2 },
+  day:   { label: "📊 DAY TRADE (Kunlik)", tf: "M15", slMult: 1.3, tp1Mult: 2.3, tp2Mult: 3.6 },
+  swing: { label: "🌊 SWING (Uzoq trend)", tf: "H1", slMult: 2.0, tp1Mult: 4.0, tp2Mult: 6.5 }
+};
+window.currentTradeStyle = localStorage.getItem("mt5_trade_style") || "day";
+
+function setTradeStyle(st) {
+  if (!TRADE_STYLES[st]) st = "day";
+  window.currentTradeStyle = st;
+  localStorage.setItem("mt5_trade_style", st);
+  document.querySelectorAll(".style-btn").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-style") === st);
+  });
+  const tfEl = document.getElementById("timeframe");
+  if (tfEl) tfEl.value = TRADE_STYLES[st].tf;
+}
+window.setTradeStyle = setTradeStyle;
+
+// Sahifa ochilganda saqlangan uslubni tiklash
+setTradeStyle(window.currentTradeStyle);
+
+// runAnalyze() ni o'rab, SL/TP masofasini tanlangan uslubga moslab qayta hisoblash
+if (typeof window.runAnalyze === "function") {
+  const _origRunAnalyze = window.runAnalyze;
+  window.runAnalyze = async function() {
+    await _origRunAnalyze();
+    const lr = window.lastResult || (typeof lastResult !== "undefined" ? lastResult : null);
+    if (!lr || !lr.entry || !lr.sl) return;
+    const cfg = TRADE_STYLES[window.currentTradeStyle] || TRADE_STYLES.day;
+    const dir = (lr.signal === "BUY" || lr.signal === "SELL") ? lr.signal : (lr.direction || "BUY");
+    const baseDist = Math.abs(lr.entry - lr.sl);
+    if (baseDist > 0) {
+      // Asosiy SL masofasini Day (1.3x) nisbatiga keltirib, yangi uslubga ko'paytiramiz
+      const unit = baseDist / 1.3;
+      const newSlDist = unit * cfg.slMult;
+      const newTp1Dist = unit * cfg.tp1Mult;
+      const newTp2Dist = unit * cfg.tp2Mult;
+      const dec = lr.symbol === "EURUSD" || lr.symbol === "GBPUSD" ? 5 : 2;
+      if (dir === "BUY") {
+        lr.sl = +(lr.entry - newSlDist).toFixed(dec);
+        lr.tp1 = +(lr.entry + newTp1Dist).toFixed(dec);
+        lr.tp2 = +(lr.entry + newTp2Dist).toFixed(dec);
+      } else {
+        lr.sl = +(lr.entry + newSlDist).toFixed(dec);
+        lr.tp1 = +(lr.entry - newTp1Dist).toFixed(dec);
+        lr.tp2 = +(lr.entry - newTp2Dist).toFixed(dec);
+      }
+      lr.style = cfg.label;
+      if (typeof chartState !== "undefined" && chartState && chartState.levels) {
+        chartState.levels = { entry: lr.entry, sl: lr.sl, tp1: lr.tp1, tp2: lr.tp2 };
+        if (typeof renderChart === "function") renderChart();
+      }
+      // Natija kartasiga uslub yorlig'ini qo'shish
+      const resBox = document.getElementById("resultBox") || document.getElementById("signalResult");
+      if (resBox && !resBox.innerHTML.includes(cfg.label)) {
+        resBox.innerHTML = `<div class="style-badge">${cfg.label} • TF: ${lr.timeframe}</div>` + resBox.innerHTML;
+      }
+    }
+  };
+}
 
 </script>
 </body>
