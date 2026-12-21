@@ -45,7 +45,7 @@
   .del-btn { background: #30363d; color: #ff7b72; border: none; border-radius: 6px; padding: 2px 7px; font-size: 10px; width: auto; margin: 0; }
   .net-pos { color: #3fb950; font-size: 19px; font-weight: 800; }
   .net-neg { color: #f85149; font-size: 19px; font-weight: 800; }
-  canvas { width: 100%; height: 270px; background: #0b0f14; border-radius: 10px; border: 1px solid #21262d; display: block; margin-top: 6px; touch-action: none; }
+  canvas { width: 100%; height: 320px; background: #090d12; border-radius: 10px; border: 1px solid #21262d; display: block; margin-top: 6px; touch-action: none; }
   .chart-ctrl { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
   .bar-wrap { background: #21262d; height: 8px; border-radius: 6px; overflow: hidden; margin-top: 6px; display: flex; }
   .bar-bull { background: #3fb950; height: 100%; }
@@ -355,110 +355,235 @@ function calcPnL(sym, dir, entry, closePrice, lot) {
   return +(diff * contract * (lot || 0.01)).toFixed(2);
 }
 
-// INTERAKTIV GRAFIK
+// MT5 USLUBIDAGI INTERAKTIV HiDPI GRAFIK
+let pinchDist = null;
+let crosshairPos = null;
+const canvas = document.getElementById("chartCanvas");
+
+function resizeChartHiDPI() {
+  const dpr = Math.min(window.devicePixelRatio || 2, 3);
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(300, Math.round(rect.width || 360));
+  const h = 320;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
 function zoomChart(f) {
-  chartState.viewCount = Math.max(15, Math.min(chartState.candles.length || 80, Math.round(chartState.viewCount * f)));
+  chartState.viewCount = Math.max(12, Math.min(Math.max(chartState.candles.length, 60), Math.round(chartState.viewCount * f)));
   renderChart();
 }
-function resetChart() { chartState.viewCount = 40; chartState.offsetRight = 0; renderChart(); }
+function resetChart() { chartState.viewCount = 42; chartState.offsetRight = 0; crosshairPos = null; renderChart(); }
 
-const canvas = document.getElementById("chartCanvas");
-canvas.addEventListener("touchstart", e => { dragX = e.touches[0].clientX; });
-canvas.addEventListener("touchmove", e => {
-  if (dragX === null) return;
-  const dx = e.touches[0].clientX - dragX;
-  if (Math.abs(dx) > 10) {
-    const shift = Math.round(dx / 12);
-    const maxOff = Math.max(0, chartState.candles.length - chartState.viewCount);
-    chartState.offsetRight = Math.max(0, Math.min(maxOff, chartState.offsetRight + shift));
+canvas.addEventListener("touchstart", e => {
+  if (e.touches.length === 2) {
+    pinchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    dragX = null;
+  } else if (e.touches.length === 1) {
     dragX = e.touches[0].clientX;
-    renderChart();
+    const r = canvas.getBoundingClientRect();
+    crosshairPos = { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
   }
-  e.preventDefault();
 }, { passive: false });
-canvas.addEventListener("touchend", () => { dragX = null; });
+
+canvas.addEventListener("touchmove", e => {
+  if (e.touches.length === 2 && pinchDist) {
+    const nd = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    const ratio = pinchDist / Math.max(nd, 1);
+    if (Math.abs(ratio - 1) > 0.04) {
+      zoomChart(ratio > 1 ? 1.08 : 0.92);
+      pinchDist = nd;
+    }
+    e.preventDefault();
+    return;
+  }
+  if (e.touches.length === 1 && dragX !== null) {
+    const r = canvas.getBoundingClientRect();
+    const curX = e.touches[0].clientX;
+    const dx = curX - dragX;
+    crosshairPos = { x: curX - r.left, y: e.touches[0].clientY - r.top };
+    if (Math.abs(dx) > 6) {
+      const shift = dx > 0 ? Math.max(1, Math.round(dx / 8)) : Math.min(-1, Math.round(dx / 8));
+      const maxOff = Math.max(0, chartState.candles.length - Math.min(10, chartState.viewCount));
+      chartState.offsetRight = Math.max(0, Math.min(maxOff, chartState.offsetRight + shift));
+      dragX = curX;
+    }
+    renderChart();
+    e.preventDefault();
+  }
+}, { passive: false });
+
+canvas.addEventListener("touchend", () => { dragX = null; pinchDist = null; });
+window.addEventListener("resize", () => { if (chartState.candles.length) renderChart(); });
 
 function renderChart() {
   const { candles, ema21, fvg, ob, smc, levels, viewCount, offsetRight } = chartState;
-  if (!candles.length) return;
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width, h = canvas.height, rightPad = 56, plotW = w - rightPad;
-  ctx.clearRect(0, 0, w, h);
+  if (!candles || !candles.length) return;
+  const { ctx, w, h } = resizeChartHiDPI();
+  const rightPad = 62, bottomPad = 18, futurePad = 18;
+  const plotW = w - rightPad, plotH = h - bottomPad;
 
-  const end = candles.length - offsetRight;
+  ctx.fillStyle = "#090d12";
+  ctx.fillRect(0, 0, w, h);
+
+  const end = Math.max(1, candles.length - offsetRight);
   const start = Math.max(0, end - viewCount);
   const slice = candles.slice(start, end);
   const emaSlice = ema21.slice(start, end);
+  if (!slice.length) return;
 
-  let minP = Math.min(...slice.map(x => x.low)), maxP = Math.max(...slice.map(x => x.high));
-  if (levels) { minP = Math.min(minP, levels.sl, levels.tp1); maxP = Math.max(maxP, levels.sl, levels.tp1); }
-  const pad = (maxP - minP) * 0.1 || 1;
+  // Avtomatik masshtab (ko'rinib turgan shamlarga qarab)
+  let minP = Math.min(...slice.map(x => x.low));
+  let maxP = Math.max(...slice.map(x => x.high));
+  if (levels && offsetRight < 15) {
+    minP = Math.min(minP, levels.sl, levels.tp1);
+    maxP = Math.max(maxP, levels.sl, levels.tp1);
+  }
+  const pad = (maxP - minP) * 0.12 || 1;
   minP -= pad; maxP += pad;
-  const toY = p => h - ((p - minP) / (maxP - minP)) * h;
-  const step = plotW / slice.length;
+  const dec = (maxP - minP) > 20 ? 2 : ((maxP - minP) > 1 ? 3 : 5);
+  const toY = p => plotH - ((p - minP) / (maxP - minP)) * plotH;
+  const step = (plotW - futurePad) / slice.length;
 
-  // Grid + o'ng narx shkalasi
-  ctx.strokeStyle = "#1b222c"; ctx.fillStyle = "#8b949e"; ctx.font = "9px sans-serif";
-  for (let i = 0; i <= 4; i++) {
-    const p = minP + ((maxP - minP) * i) / 4, y = toY(p);
+  // MT5 Grid va o'ng narx shkalasi
+  ctx.strokeStyle = "#161d26";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#8b949e";
+  ctx.font = "10px system-ui, sans-serif";
+  for (let i = 0; i <= 5; i++) {
+    const p = minP + ((maxP - minP) * i) / 5;
+    const y = Math.round(toY(p)) + 0.5;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
-    ctx.fillText(p.toFixed(2), plotW + 3, y + 3);
+    ctx.fillText(p.toFixed(dec), plotW + 5, y + 3);
   }
 
-  // FVG zonasi (yozuvli)
+  // FVG zonasi
   if (fvg) {
     const y1 = toY(fvg.top), y2 = toY(fvg.bottom);
-    ctx.fillStyle = fvg.type === "BULL_FVG" ? "rgba(63,185,80,0.18)" : "rgba(248,81,73,0.18)";
-    ctx.fillRect(0, Math.min(y1, y2), plotW, Math.max(4, Math.abs(y2 - y1)));
-    ctx.fillStyle = fvg.type === "BULL_FVG" ? "#3fb950" : "#f85149";
-    ctx.fillText(fvg.type === "BULL_FVG" ? "BULL FVG" : "BEAR FVG", 4, Math.min(y1, y2) + 10);
+    ctx.fillStyle = fvg.type === "BULL_FVG" ? "rgba(38,166,154,0.16)" : "rgba(239,83,80,0.16)";
+    ctx.fillRect(0, Math.min(y1, y2), plotW, Math.max(3, Math.abs(y2 - y1)));
+    ctx.fillStyle = fvg.type === "BULL_FVG" ? "#26a69a" : "#ef5350";
+    ctx.fillText(fvg.type === "BULL_FVG" ? "BULL FVG" : "BEAR FVG", 6, Math.min(y1, y2) + 11);
   }
 
-  // Order Block zonasi (yozuvli)
+  // Order Block (OB) zonasi
   if (ob) {
     const y1 = toY(ob.top), y2 = toY(ob.bottom);
-    ctx.fillStyle = ob.type === "BULL_OB" ? "rgba(31,111,235,0.20)" : "rgba(240,185,11,0.18)";
-    ctx.fillRect(0, Math.min(y1, y2), plotW, Math.max(4, Math.abs(y2 - y1)));
+    ctx.fillStyle = ob.type === "BULL_OB" ? "rgba(31,111,235,0.18)" : "rgba(240,185,11,0.16)";
+    ctx.fillRect(0, Math.min(y1, y2), plotW, Math.max(3, Math.abs(y2 - y1)));
     ctx.fillStyle = ob.type === "BULL_OB" ? "#58a6ff" : "#f0b90b";
-    ctx.fillText(ob.type === "BULL_OB" ? "BULL OB" : "BEAR OB", plotW - 48, Math.min(y1, y2) + 10);
+    ctx.fillText(ob.type === "BULL_OB" ? "BULL OB" : "BEAR OB", plotW - 56, Math.min(y1, y2) + 11);
   }
 
-  // SMC Swing High/Low
+  // SMC Swing High / Low
   if (smc) {
-    ctx.strokeStyle = "#8b949e"; ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = "#485463";
+    ctx.setLineDash([3, 3]);
     const yh = toY(smc.swingHigh), yl = toY(smc.swingLow);
     ctx.beginPath(); ctx.moveTo(0, yh); ctx.lineTo(plotW, yh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#c9d1d9";
-    ctx.fillText("SWING H", 4, yh - 3); ctx.fillText("SWING L", 4, yl + 9);
+    ctx.fillStyle = "#8b949e";
+    ctx.fillText("SWING H", 6, Math.max(11, yh - 3));
+    ctx.fillText("SWING L", 6, Math.min(plotH - 4, yl + 10));
   }
 
-  // Shamlar
+  // Shamlar (TradingView / MT5 ranglari)
+  const bodyW = Math.max(2, step * 0.64);
   slice.forEach((c, i) => {
-    const x = i * step + step / 2, up = c.close >= c.open;
-    ctx.strokeStyle = up ? "#3fb950" : "#f85149"; ctx.fillStyle = up ? "#3fb950" : "#f85149";
-    ctx.beginPath(); ctx.moveTo(x, toY(c.high)); ctx.lineTo(x, toY(c.low)); ctx.stroke();
-    const y1 = toY(Math.max(c.open, c.close)), y2 = toY(Math.min(c.open, c.close));
-    ctx.fillRect(x - step * 0.3, y1, step * 0.6, Math.max(1.5, y2 - y1));
+    const x = i * step + step / 2;
+    const up = c.close >= c.open;
+    const col = up ? "#089981" : "#f23645";
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, toY(c.high));
+    ctx.lineTo(x, toY(c.low));
+    ctx.stroke();
+    const y1 = toY(Math.max(c.open, c.close));
+    const y2 = toY(Math.min(c.open, c.close));
+    ctx.fillRect(x - bodyW / 2, y1, bodyW, Math.max(1.5, y2 - y1));
   });
 
-  // EMA21
-  ctx.strokeStyle = "#f0b90b"; ctx.lineWidth = 1.4; ctx.beginPath();
-  emaSlice.forEach((v, i) => { const x = i * step + step / 2, y = toY(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  // EMA21 chizig'i
+  ctx.strokeStyle = "#f0b90b";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  emaSlice.forEach((v, i) => {
+    const x = i * step + step / 2, y = toY(v);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
   ctx.stroke();
 
-  // Entry / SL / TP1
+  // Entry / SL / TP1 / TP2
   if (levels) {
     const drawLvl = (val, col, lbl) => {
-      const y = toY(val); ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = col; ctx.fillRect(plotW, y - 6, rightPad, 12);
-      ctx.fillStyle = "#fff"; ctx.fillText(lbl, plotW + 2, y + 3);
+      const y = toY(val);
+      if (y < 0 || y > plotH) return;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col;
+      ctx.fillRect(plotW, y - 7, rightPad, 14);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 9px system-ui, sans-serif";
+      ctx.fillText(lbl + " " + Number(val).toFixed(dec > 2 ? 2 : dec), plotW + 3, y + 3);
     };
-    drawLvl(levels.entry, "#1f6feb", "ENT");
-    drawLvl(levels.sl, "#f85149", "SL");
-    drawLvl(levels.tp1, "#3fb950", "TP1");
+    drawLvl(levels.entry, "#1f6feb", "E");
+    drawLvl(levels.sl, "#f23645", "SL");
+    drawLvl(levels.tp1, "#089981", "TP");
+  }
+
+  // Joriy narx chizig'i
+  const lastC = candles[candles.length - 1];
+  const lastY = toY(lastC.close);
+  if (lastY >= 0 && lastY <= plotH) {
+    ctx.strokeStyle = "#e6edf3"; ctx.lineWidth = 0.8; ctx.setLineDash([2, 2]);
+    ctx.beginPath(); ctx.moveTo(0, lastY); ctx.lineTo(plotW, lastY); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // O'ng shkala ajratuvchi chizig'i
+  ctx.strokeStyle = "#26303d"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(plotW + 0.5, 0); ctx.lineTo(plotW + 0.5, h); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, plotH + 0.5); ctx.lineTo(w, plotH + 0.5); ctx.stroke();
+
+  // Crosshair (Krestik) va sham ma'lumoti
+  if (crosshairPos && crosshairPos.x >= 0 && crosshairPos.x <= plotW && crosshairPos.y >= 0 && crosshairPos.y <= plotH) {
+    ctx.strokeStyle = "rgba(230,237,243,0.45)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(crosshairPos.x, 0); ctx.lineTo(crosshairPos.x, plotH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, crosshairPos.y); ctx.lineTo(plotW, crosshairPos.y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const hoverPrice = maxP - (crosshairPos.y / plotH) * (maxP - minP);
+    ctx.fillStyle = "#2f3a48";
+    ctx.fillRect(plotW, crosshairPos.y - 7, rightPad, 14);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(hoverPrice.toFixed(dec), plotW + 4, crosshairPos.y + 3);
+
+    const idx = Math.max(0, Math.min(slice.length - 1, Math.floor(crosshairPos.x / step)));
+    const hc = slice[idx];
+    if (hc) {
+      ctx.fillStyle = "rgba(9,13,18,0.85)";
+      ctx.fillRect(4, 4, 210, 16);
+      ctx.fillStyle = "#e6edf3";
+      ctx.font = "9px monospace";
+      ctx.fillText(`O:${hc.open.toFixed(dec)} H:${hc.high.toFixed(dec)} L:${hc.low.toFixed(dec)} C:${hc.close.toFixed(dec)}`, 7, 15);
+    }
   }
 }
 
@@ -539,7 +664,27 @@ async function runAnalyze() {
 function useSignal() {
   if (!lastResult) return;
   const dir = (lastResult.signal === "BUY" || lastResult.signal === "SELL") ? lastResult.signal : lastResult.direction;
-  activeSignals.unshift({ id: Date.now() + Math.floor(Math.random()*1000), ...lastResult, direction: dir, current_price: lastResult.entry, opened_at: Date.now(), opened_str: new Date().toLocaleString() });
+  if (!Array.isArray(activeSignals)) activeSignals = [];
+  const off = parseFloat((document.getElementById("price_offset") || {}).value || 0) || 0;
+  activeSignals.unshift({
+    id: Date.now() + Math.floor(Math.random() * 10000),
+    symbol: lastResult.symbol,
+    timeframe: lastResult.timeframe,
+    direction: dir,
+    entry: lastResult.entry,
+    current_price: lastResult.entry,
+    sl: lastResult.sl,
+    tp1: lastResult.tp1,
+    tp2: lastResult.tp2,
+    lot: parseFloat(document.getElementById("lot_mode").value === "manual" ? document.getElementById("manual_lot").value : lastResult.lot) || 0.01,
+    offset: off,
+    opened_at: Date.now(),
+    opened_str: new Date().toLocaleString()
+  });
+  saveStore();
+  renderOrders();
+  switchTab("orders");
+});
   saveStore();
   switchTab("orders");
 }
@@ -762,6 +907,70 @@ async function monitorActiveOrders() {
 // Ilova ochiq turganda har 10 sekundda fon tekshiruvi
 setInterval(monitorActiveOrders, 10000);
 monitorActiveOrders();
+
+
+// 1. JONLI SHAM HARAKATI (har 3 sekundda oxirgi shamni qimirlatib turadi)
+let tickBusy = false;
+async function liveTickLoop() {
+  if (tickBusy || document.visibilityState !== "visible") return;
+  if (!chartState || !chartState.candles || !chartState.candles.length) return;
+  tickBusy = true;
+  try {
+    const sym = document.getElementById("symbol").value;
+    const off = parseFloat((document.getElementById("price_offset") || {}).value || 0) || 0;
+    const ticker = YAHOO_MAP[sym] || "GC=F";
+    const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d`);
+    const json = await res.json();
+    const meta = json.chart.result[0].meta;
+    const livePrice = +(meta.regularMarketPrice + off).toFixed(5);
+    if (!isNaN(livePrice)) {
+      const last = chartState.candles[chartState.candles.length - 1];
+      last.close = livePrice;
+      if (livePrice > last.high) last.high = livePrice;
+      if (livePrice < last.low) last.low = livePrice;
+      renderChart();
+    }
+  } catch (e) {
+  } finally {
+    tickBusy = false;
+  }
+}
+setInterval(liveTickLoop, 3000);
+
+// 2. EKRANNI SURISH (SWIPE) ORQALI SAHIFALARDAN SAHIFALARGA O'TISH
+const TAB_ORDER = ["main", "orders", "stats", "settings"];
+let currentTabName = "main";
+const _origSwitchTab = switchTab;
+switchTab = function(tab) {
+  currentTabName = tab;
+  _origSwitchTab(tab);
+};
+
+let swipeStartX = 0, swipeStartY = 0, swipeBlocked = false;
+document.addEventListener("touchstart", e => {
+  // Grafik (canvas) yoki input/select ustida surilsa, sahifa almashmasin
+  const tag = (e.target.tagName || "").toLowerCase();
+  swipeBlocked = (tag === "canvas" || tag === "input" || tag === "select");
+  if (!swipeBlocked && e.touches.length === 1) {
+    swipeStartX = e.touches[0].clientX;
+    swipeStartY = e.touches[0].clientY;
+  }
+}, { passive: true });
+
+document.addEventListener("touchend", e => {
+  if (swipeBlocked || !e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - swipeStartX;
+  const dy = e.changedTouches[0].clientY - swipeStartY;
+  // Faqat aniq gorizontal surish bo'lsa (kamida 75px)
+  if (Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+    const idx = TAB_ORDER.indexOf(currentTabName);
+    if (dx < 0 && idx < TAB_ORDER.length - 1) {
+      switchTab(TAB_ORDER[idx + 1]); // Chapga surish -> keyingi sahifa
+    } else if (dx > 0 && idx > 0) {
+      switchTab(TAB_ORDER[idx - 1]); // O'ngga surish -> oldingi sahifa
+    }
+  }
+}, { passive: true });
 
 </script>
 </body>
