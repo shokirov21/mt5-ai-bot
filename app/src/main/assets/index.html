@@ -137,6 +137,136 @@
     margin-top: 6px;
   }
 
+
+  /* === RASM DAGIDEK NEON CYAN / GLASS PRO DIZAYN === */
+  body {
+    background: radial-gradient(circle at top center, #0e2439 0%, #070f18 52%, #04080d 100%) !important;
+    color: #e6f1ff !important;
+  }
+
+  /* Tepadagi Navigatsiya Tugmalari */
+  .tabs, .tab-bar {
+    background: rgba(10, 22, 36, 0.85) !important;
+    border: 1px solid rgba(56, 189, 248, 0.25) !important;
+    border-radius: 14px !important;
+    padding: 5px !important;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(56, 189, 248, 0.08) !important;
+    backdrop-filter: blur(10px);
+  }
+  .tab-btn {
+    background: rgba(20, 38, 58, 0.55) !important;
+    color: #9db7d1 !important;
+    border: 1px solid rgba(100, 149, 195, 0.22) !important;
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.3px;
+  }
+  .tab-btn.active {
+    background: linear-gradient(180deg, #1d8fe1 0%, #0c4d7a 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid #38d9ff !important;
+    box-shadow: 0 0 14px rgba(56, 217, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+  }
+
+  /* Asosiy Shisha Kartalar (Neon Hoshiyali) */
+  .card {
+    background: linear-gradient(160deg, rgba(16, 33, 52, 0.88) 0%, rgba(9, 19, 31, 0.94) 100%) !important;
+    border: 1px solid rgba(45, 212, 191, 0.35) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 16px rgba(14, 165, 233, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    backdrop-filter: blur(12px);
+  }
+
+  /* Karta ichidagi input va select maydonlari */
+  input, select {
+    background: rgba(8, 16, 26, 0.9) !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(100, 149, 195, 0.35) !important;
+    border-radius: 10px !important;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input:focus, select:focus {
+    outline: none !important;
+    border-color: #38bdf8 !important;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.35) !important;
+  }
+  label {
+    color: #94aec9 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.3px;
+  }
+
+  /* Asosiy Analiz Tugmasi (Yorqin Cyan-Blue Neon) */
+  button[onclick*="runAnalyze"], .btn-primary, .analyze-btn {
+    background: linear-gradient(180deg, #1ea7fd 0%, #0b5d8f 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid #67e8f9 !important;
+    border-radius: 12px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4) !important;
+    transition: transform 0.15s ease, box-shadow 0.2s ease !important;
+  }
+  button[onclick*="runAnalyze"]:active {
+    transform: scale(0.97) !important;
+  }
+
+  /* Qizil Stop / Avto-Tahlilni To'xtatish Tugmasi */
+  button[onclick*="toggleAuto"], .btn-danger, #autoBtn {
+    background: linear-gradient(180deg, #e11d48 0%, #7f1d1d 100%) !important;
+    color: #fff !important;
+    border: 1px solid #fb7185 !important;
+    border-radius: 12px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.5px;
+    box-shadow: 0 0 18px rgba(244, 63, 94, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+  }
+
+  /* + Zoom / - Zoom / Tiklash Tugmalari */
+  button[onclick*="zoomChart(0.8)"], button[onclick*="zoomChart(0.75)"] {
+    background: linear-gradient(180deg, rgba(14, 116, 144, 0.75), rgba(8, 51, 68, 0.9)) !important;
+    border: 1px solid #22d3ee !important;
+    color: #ecfeff !important;
+    border-radius: 10px !important;
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.28) !important;
+  }
+  button[onclick*="zoomChart(1.2)"], button[onclick*="zoomChart(1.25)"] {
+    background: linear-gradient(180deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95)) !important;
+    border: 1px solid rgba(148, 163, 184, 0.45) !important;
+    color: #e2e8f0 !important;
+    border-radius: 10px !important;
+  }
+  button[onclick*="resetChart"] {
+    background: linear-gradient(180deg, rgba(202, 138, 4, 0.75), rgba(113, 63, 18, 0.9)) !important;
+    border: 1px solid #facc15 !important;
+    color: #fefce8 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.3) !important;
+  }
+
+  /* Scalp / Day / Swing tugmalari */
+  .style-btn {
+    background: rgba(10, 22, 36, 0.85) !important;
+    border: 1px solid rgba(100, 149, 195, 0.3) !important;
+    color: #9db7d1 !important;
+    border-radius: 10px !important;
+  }
+  .style-btn.active {
+    background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%) !important;
+    border: 1px solid #7dd3fc !important;
+    color: #fff !important;
+    box-shadow: 0 0 14px rgba(14, 165, 233, 0.45) !important;
+  }
+
+  /* Grafik ramkasi */
+  canvas {
+    border: 1px solid rgba(56, 189, 248, 0.28) !important;
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.6), 0 0 14px rgba(14, 165, 233, 0.12) !important;
+  }
+
 </style>
 </head>
 <body>
