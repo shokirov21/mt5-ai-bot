@@ -51,9 +51,87 @@
   .bar-bull { background: #3fb950; height: 100%; }
   .bar-bear { background: #f85149; height: 100%; }
   ul { padding-left: 16px; margin: 8px 0 0; font-size: 11px; color: #c9d1d9; line-height: 1.45; }
+
+  /* SPLASH SCREEN (KIRISH NAMOYISHI) */
+  #splashScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: radial-gradient(circle at center, #141c2b 0%, #05070a 70%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.6s ease, visibility 0.6s ease;
+  }
+  #splashScreen.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash-logo {
+    width: 84px; height: 84px; border-radius: 22px;
+    background: linear-gradient(135deg, #1f6feb 0%, #f0b90b 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 900; color: #05070a;
+    box-shadow: 0 0 36px rgba(240, 185, 11, 0.35);
+    animation: splashPop 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .splash-title {
+    margin-top: 16px; font-size: 22px; font-weight: 800; letter-spacing: 1px;
+    color: #fff; opacity: 0; animation: splashFadeUp 0.7s ease 0.25s forwards;
+  }
+  .splash-sub {
+    margin-top: 6px; font-size: 12px; color: #f0b90b; letter-spacing: 2px;
+    text-transform: uppercase; opacity: 0; animation: splashFadeUp 0.7s ease 0.45s forwards;
+  }
+  .splash-bar {
+    width: 160px; height: 3px; background: #1e2631; border-radius: 4px;
+    overflow: hidden; margin-top: 22px;
+  }
+  .splash-bar-fill {
+    width: 0%; height: 100%;
+    background: linear-gradient(90deg, #1f6feb, #3fb950, #f0b90b);
+    animation: splashLoad 1.9s ease forwards;
+  }
+  .splash-credit {
+    position: absolute; bottom: 32px; font-size: 12px; color: #8b949e;
+    letter-spacing: 1.5px; opacity: 0; animation: splashFadeUp 0.8s ease 0.6s forwards;
+  }
+  .splash-credit b { color: #e6edf3; }
+
+  @keyframes splashPop {
+    0% { transform: scale(0.6); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes splashFadeUp {
+    0% { transform: translateY(12px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes splashLoad {
+    0% { width: 0%; }
+    100% { width: 100%; }
+  }
+
+  /* SAHIFALAR O'RTASIDA SILLIQ O'TISH */
+  .view-enter {
+    animation: tabSmoothIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes tabSmoothIn {
+    0% { opacity: 0; transform: translateY(10px) scale(0.99); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .tab-btn { transition: background 0.22s ease, color 0.22s ease, transform 0.15s ease; }
+  .tab-btn:active { transform: scale(0.95); }
+
 </style>
 </head>
 <body>
+
+<div id="splashScreen" onclick="this.classList.add('hide')">
+  <div class="splash-logo">AI</div>
+  <div class="splash-title">MT5 AI Bot PRO</div>
+  <div class="splash-sub">Smart Money • XAUUSD • Live</div>
+  <div class="splash-bar"><div class="splash-bar-fill"></div></div>
+  <div class="splash-credit">Created by <b>Shokirov</b></div>
+</div>
+
 
 <div class="tabs">
   <button id="tabMain" class="tab-btn active" onclick="switchTab('main')">Asosiy</button>
@@ -693,6 +771,8 @@ function checkActiveHit(symbol, price, high, low) {
   for (let i = activeSignals.length - 1; i >= 0; i--) {
     const sig = activeSignals[i];
     if (sig.symbol !== symbol) continue;
+    // Offset yoki API xatosi bo'lsa (narx 10% dan ko'p farq qilsa) soxta yopmasin
+    if (sig.entry && Math.abs(price - sig.entry) / sig.entry > 0.10) continue;
     sig.current_price = price;
     if (sig.direction === "BUY") {
       if (low <= sig.sl) { triggerAlert(`❌ SL URDI: ${symbol} BUY @ ${sig.sl}`); closeActive(i, "SL", sig.sl); }
@@ -890,7 +970,9 @@ async function monitorActiveOrders() {
     const uniqueSyms = [...new Set(activeSignals.map(s => s.symbol))];
     for (const sym of uniqueSyms) {
       try {
-        const candles = await fetchCandles(sym, "M1", offset);
+        const symSig = activeSignals.find(s => s.symbol === sym);
+        const symOff = (symSig && typeof symSig.offset === "number") ? symSig.offset : offset;
+        const candles = await fetchCandles(sym, "M1", symOff);
         if (!candles.length) continue;
         const last = candles[candles.length - 1];
         checkActiveHit(sym, last.close, last.high, last.low);
@@ -966,6 +1048,29 @@ setInterval(liveTickLoop, 3000);
       else if (dx > 0 && idx > 0) window.switchTab(TAB_ORDER[idx - 1]);
     }
   }, { passive: true });
+})();
+
+
+// SPLASH SCREENNI AVTO YOPISH (2.2 sekund)
+setTimeout(() => {
+  const sp = document.getElementById("splashScreen");
+  if (sp) sp.classList.add("hide");
+}, 2200);
+
+// SAHIFALARGA SILLIQ O'TISH ANIMATSIYASI
+(function() {
+  const _baseSwitch = window.switchTab;
+  if (typeof _baseSwitch === "function") {
+    window.switchTab = function(tab) {
+      _baseSwitch(tab);
+      const v = document.getElementById(tab + "View");
+      if (v) {
+        v.classList.remove("view-enter");
+        void v.offsetWidth; // animatsiyani qayta ishga tushirish
+        v.classList.add("view-enter");
+      }
+    };
+  }
 })();
 
 </script>
