@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>MT5 AI Bot v4.0 PRO</title>
+<title>MT5 AI Bot v4.1 PRO</title>
 <style>
   * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
   body { margin: 0; padding: 10px; background: #0b0f14; color: #e6edf3; }
@@ -65,7 +65,7 @@
 <!-- ASOSIY SAHIFA -->
 <div id="mainView">
   <div class="card">
-    <h2>MT5 AI Bot v4.0 PRO <span id="statusBadge" class="badge off">TO‘XTATILGAN</span></h2>
+    <h2>MT5 AI Bot v4.1 PRO <span id="statusBadge" class="badge off">TO‘XTATILGAN</span></h2>
     <div id="sessionInfo" class="meta" style="margin-bottom:4px;">Sessiya: tekshirilmoqda...</div>
     <button id="toggleBtn" class="btn-start" onclick="toggleBot()">AVTO-TAHLILNI BOSHLASH (10s)</button>
   </div>
@@ -167,27 +167,7 @@
 
 <!-- ORDERLAR SAHIFASI (FAOL SIGNALLAR + TARIX) -->
 <div id="ordersView" style="display:none;">
-  <div class="card active-card" id="activeCard" style="display:none;">
-    <h2>Faol Signal <span class="badge on">KUZATUVDA</span></h2>
-    <div id="actTitle" class="sig-buy">-</div>
-    <div id="actTime" class="meta">-</div>
-    <div id="beBanner" class="be-banner">⚠️ Narx 1:1 foydaga chiqdi! SL ni kirish nuqtasiga (Breakeven) ko‘chiring.</div>
-    <div class="grid3">
-      <div class="box"><small>Kirish</small><b id="actEntry">-</b></div>
-      <div class="box"><small>Joriy narx</small><b id="actCur">-</b></div>
-      <div class="box"><small>Lot</small><b id="actLot">-</b></div>
-    </div>
-    <div class="grid3">
-      <div class="box"><small>SL</small><b id="actSL" style="color:#f85149;">-</b></div>
-      <div class="box"><small>TP1</small><b id="actTP1" style="color:#3fb950;">-</b></div>
-      <div class="box"><small>TP2</small><b id="actTP2" style="color:#3fb950;">-</b></div>
-    </div>
-    <div class="grid3">
-      <button class="btn-start btn-sm" onclick="closeActive('TP')">TP urdi</button>
-      <button class="btn-stop btn-sm" onclick="closeActive('SL')">SL urdi</button>
-      <button class="btn-analyze btn-sm" onclick="closeActive('CLOSED')">Yopish</button>
-    </div>
-  </div>
+  <div id="activeOrdersList"></div>
   <div class="card" id="noActiveCard">
     <h2>Faol Order Yo‘q</h2>
     <div class="meta">Asosiy sahifada tahlil qilib, <b>FOYDALANISH</b> tugmasini bossangiz, shu yerda paydo bo‘ladi.</div>
@@ -238,7 +218,8 @@ let autoTimer = null, isRunning = false, lastResult = null;
 let chartState = { candles: [], ema21: [], fvg: null, ob: null, smc: null, levels: null, viewCount: 40, offsetRight: 0 };
 let dragX = null;
 
-let activeSignal = JSON.parse(localStorage.getItem("mt5_active") || "null");
+let activeSignals = JSON.parse(localStorage.getItem("mt5_active_list") || "[]");
+if (!activeSignals.length) { const _old = JSON.parse(localStorage.getItem("mt5_active") || "null"); if (_old) { activeSignals = [_old]; localStorage.removeItem("mt5_active"); } }
 let historyList = JSON.parse(localStorage.getItem("mt5_history") || "[]");
 let tgCfg = JSON.parse(localStorage.getItem("mt5_tg") || '{"token":"","chatId":""}');
 let maxDailyLoss = parseFloat(localStorage.getItem("mt5_max_dd") || "30");
@@ -259,7 +240,7 @@ function updateSessionBadge() {
 }
 updateSessionBadge();
 
-function saveStore() { localStorage.setItem("mt5_active", JSON.stringify(activeSignal)); localStorage.setItem("mt5_history", JSON.stringify(historyList.slice(0, 300))); }
+function saveStore() { localStorage.setItem("mt5_active_list", JSON.stringify(activeSignals)); localStorage.setItem("mt5_history", JSON.stringify(historyList.slice(0, 300))); }
 function saveTG() { tgCfg = { token: document.getElementById("tgToken").value.trim(), chatId: document.getElementById("tgChatId").value.trim() }; localStorage.setItem("mt5_tg", JSON.stringify(tgCfg)); document.getElementById("tgMsg").textContent = "Saqlandi!"; }
 function saveDD() { maxDailyLoss = parseFloat(document.getElementById("maxDailyLoss").value || "30"); localStorage.setItem("mt5_max_dd", maxDailyLoss); document.getElementById("ddMsg").textContent = "Saqlandi!"; checkDailyDrawdown(); }
 function sendTelegram(text) {
@@ -540,7 +521,7 @@ async function runAnalyze() {
     lastResult = { symbol, timeframe: tf, signal, direction: dir, confidence: conf, bull, bear, lot, rsi, zone, entry, sl, tp1, tp2, reasons, pills, mtfTrend, mtfTf };
     chartState = { ...chartState, candles, ema21: ema21Arr, fvg, ob, smc, levels: lastResult };
     document.getElementById("chartCard").style.display = "block";
-    document.getElementById("mtfBadge").textContent = `MTF (${mtfTf}): ${mtfTrend}`;
+    document.getElementById("mtfBadge").textContent = `${tf} | MTF(${mtfTf}): ${mtfTrend}`;
     renderChart();
 
     if (signal === "BUY" || signal === "SELL") {
@@ -558,30 +539,35 @@ async function runAnalyze() {
 function useSignal() {
   if (!lastResult) return;
   const dir = (lastResult.signal === "BUY" || lastResult.signal === "SELL") ? lastResult.signal : lastResult.direction;
-  activeSignal = { ...lastResult, direction: dir, current_price: lastResult.entry, opened_at: Date.now(), opened_str: new Date().toLocaleString() };
+  activeSignals.unshift({ id: Date.now() + Math.floor(Math.random()*1000), ...lastResult, direction: dir, current_price: lastResult.entry, opened_at: Date.now(), opened_str: new Date().toLocaleString() });
   saveStore();
   switchTab("orders");
 }
 
 function checkActiveHit(symbol, price, high, low) {
-  if (!activeSignal || activeSignal.symbol !== symbol) return;
-  activeSignal.current_price = price;
-  const { direction: d, sl, tp1 } = activeSignal;
-  if (d === "BUY") {
-    if (low <= sl) { triggerAlert(`❌ SL URDI: ${symbol} BUY @ ${sl}`); closeActive("SL", sl); }
-    else if (high >= tp1) { triggerAlert(`✅ TP URDI: ${symbol} BUY @ ${tp1}`); closeActive("TP", tp1); }
-  } else {
-    if (high >= sl) { triggerAlert(`❌ SL URDI: ${symbol} SELL @ ${sl}`); closeActive("SL", sl); }
-    else if (low <= tp1) { triggerAlert(`✅ TP URDI: ${symbol} SELL @ ${tp1}`); closeActive("TP", tp1); }
+  if (!activeSignals.length) return;
+  for (let i = activeSignals.length - 1; i >= 0; i--) {
+    const sig = activeSignals[i];
+    if (sig.symbol !== symbol) continue;
+    sig.current_price = price;
+    if (sig.direction === "BUY") {
+      if (low <= sig.sl) { triggerAlert(`❌ SL URDI: ${symbol} BUY @ ${sig.sl}`); closeActive(i, "SL", sig.sl); }
+      else if (high >= sig.tp1) { triggerAlert(`✅ TP URDI: ${symbol} BUY @ ${sig.tp1}`); closeActive(i, "TP", sig.tp1); }
+    } else {
+      if (high >= sig.sl) { triggerAlert(`❌ SL URDI: ${symbol} SELL @ ${sig.sl}`); closeActive(i, "SL", sig.sl); }
+      else if (low <= sig.tp1) { triggerAlert(`✅ TP URDI: ${symbol} SELL @ ${sig.tp1}`); closeActive(i, "TP", sig.tp1); }
+    }
   }
   saveStore();
 }
-function closeActive(status, forcedPrice) {
-  if (!activeSignal) return;
-  const cp = forcedPrice ?? (status === "TP" ? activeSignal.tp1 : (status === "SL" ? activeSignal.sl : activeSignal.current_price));
-  const pnl = calcPnL(activeSignal.symbol, activeSignal.direction, activeSignal.entry, cp, activeSignal.lot);
-  historyList.unshift({ ...activeSignal, status, close_price: cp, pnl_usd: pnl, closed_at: Date.now(), closed_str: new Date().toLocaleString() });
-  activeSignal = null; saveStore(); renderOrders(); renderStats(); checkDailyDrawdown();
+function closeActive(idx, status, forcedPrice) {
+  const sig = activeSignals[idx];
+  if (!sig) return;
+  const cp = forcedPrice ?? (status === "TP" ? sig.tp1 : (status === "SL" ? sig.sl : sig.current_price));
+  const pnl = calcPnL(sig.symbol, sig.direction, sig.entry, cp, sig.lot);
+  historyList.unshift({ ...sig, status, close_price: cp, pnl_usd: pnl, closed_at: Date.now(), closed_str: new Date().toLocaleString() });
+  activeSignals.splice(idx, 1);
+  saveStore(); renderOrders(); renderStats(); checkDailyDrawdown();
 }
 function deleteHistoryItem(idx) { historyList.splice(idx, 1); saveStore(); renderOrders(); renderStats(); }
 function clearHistory() { if (historyList.length && confirm("Tarixni tozalaysizmi?")) { historyList = []; saveStore(); renderOrders(); renderStats(); } }
@@ -640,23 +626,40 @@ function renderMain() {
 }
 
 function renderOrders() {
-  const ac = document.getElementById("activeCard"), noAc = document.getElementById("noActiveCard");
-  if (activeSignal) {
-    ac.style.display = "block"; noAc.style.display = "none";
-    const t = document.getElementById("actTitle");
-    t.textContent = `${activeSignal.symbol} (${activeSignal.timeframe}) — ${activeSignal.direction}`;
-    t.className = activeSignal.direction === "BUY" ? "sig-buy" : "sig-sell";
-    document.getElementById("actTime").textContent = "Ochildi: " + activeSignal.opened_str;
-    document.getElementById("actEntry").textContent = activeSignal.entry;
-    document.getElementById("actCur").textContent = activeSignal.current_price;
-    document.getElementById("actLot").textContent = activeSignal.lot;
-    document.getElementById("actSL").textContent = activeSignal.sl;
-    document.getElementById("actTP1").textContent = activeSignal.tp1;
-    document.getElementById("actTP2").textContent = activeSignal.tp2;
-    const risk = Math.abs(activeSignal.entry - activeSignal.sl);
-    const gain = activeSignal.direction === "BUY" ? (activeSignal.current_price - activeSignal.entry) : (activeSignal.entry - activeSignal.current_price);
-    document.getElementById("beBanner").style.display = gain >= risk && risk > 0 ? "block" : "none";
-  } else { ac.style.display = "none"; noAc.style.display = "block"; }
+  const box = document.getElementById("activeOrdersList"), noAc = document.getElementById("noActiveCard");
+  if (activeSignals.length) {
+    noAc.style.display = "none";
+    box.innerHTML = activeSignals.map((sig, i) => {
+      const risk = Math.abs(sig.entry - sig.sl);
+      const gain = sig.direction === "BUY" ? (sig.current_price - sig.entry) : (sig.entry - sig.current_price);
+      const showBE = gain >= risk && risk > 0;
+      const cls = sig.direction === "BUY" ? "sig-buy" : "sig-sell";
+      return `<div class="card active-card">
+        <h2>Faol Order #${i + 1} <span class="badge on">KUZATUVDA</span></h2>
+        <div class="${cls}">${sig.symbol} (${sig.timeframe}) — ${sig.direction}</div>
+        <div class="meta">Ochildi: ${sig.opened_str}</div>
+        ${showBE ? '<div class="be-banner" style="display:block;">⚠️ 1:1 foydaga chiqdi! SL ni Breakeven ga ko‘chiring.</div>' : ''}
+        <div class="grid3">
+          <div class="box"><small>Kirish</small><b>${sig.entry}</b></div>
+          <div class="box"><small>Joriy narx</small><b>${sig.current_price}</b></div>
+          <div class="box"><small>Lot</small><b>${sig.lot}</b></div>
+        </div>
+        <div class="grid3">
+          <div class="box"><small>SL</small><b style="color:#f85149;">${sig.sl}</b></div>
+          <div class="box"><small>TP1</small><b style="color:#3fb950;">${sig.tp1}</b></div>
+          <div class="box"><small>TP2</small><b style="color:#3fb950;">${sig.tp2}</b></div>
+        </div>
+        <div class="grid3">
+          <button class="btn-start btn-sm" onclick="closeActive(${i}, 'TP')">TP urdi</button>
+          <button class="btn-stop btn-sm" onclick="closeActive(${i}, 'SL')">SL urdi</button>
+          <button class="btn-analyze btn-sm" onclick="closeActive(${i}, 'CLOSED')">Yopish</button>
+        </div>
+      </div>`;
+    }).join("");
+  } else {
+    box.innerHTML = "";
+    noAc.style.display = "block";
+  }
   document.getElementById("histCount").textContent = historyList.length + " ta";
   document.getElementById("historyList").innerHTML = historyList.length ? historyList.map((h, i) => {
     const cls = h.status === "TP" ? "hist-tp" : (h.status === "SL" ? "hist-sl" : ""), col = h.status === "TP" ? "#3fb950" : (h.status === "SL" ? "#f85149" : "#8b949e");
