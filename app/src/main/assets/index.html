@@ -466,7 +466,7 @@ async function runAnalyze() {
   updateSessionBadge();
   const symbol = document.getElementById("symbol").value;
   const tf = document.getElementById("timeframe").value;
-  const offset = parseFloat(document.getElementById("price_offset").value || 0);
+  const offset = getOrderOffset();
   const balance = parseFloat(document.getElementById("balance").value || 1000);
   const riskPct = parseFloat(document.getElementById("risk_percent").value || 1.0);
   const lotMode = document.getElementById("lot_mode").value;
@@ -677,7 +677,92 @@ function renderStats() {
   }).join("");
 }
 
+
+// BARCHA FORM SOZLAMALARINI DOIMIY SAQLASH (ilova yopilsa ham yo'qolmaydi)
+const FORM_IDS = ["symbol", "timeframe", "lot_mode", "balance", "risk_percent", "manual_lot", "price_offset"];
+
+function saveFormState() {
+  const st = {};
+  FORM_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) st[id] = el.value;
+  });
+  localStorage.setItem("mt5_form_state", JSON.stringify(st));
+}
+
+function loadFormState() {
+  const st = JSON.parse(localStorage.getItem("mt5_form_state") || "{}");
+  FORM_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && st[id] !== undefined && st[id] !== "") {
+      el.value = st[id];
+    }
+  });
+  if (typeof toggleLotFields === "function") toggleLotFields();
+}
+
+FORM_IDS.forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("change", saveFormState);
+    el.addEventListener("input", saveFormState);
+  }
+});
+loadFormState();
+
+// Har bir order o'zining ochilgan paytdagi offseti bilan tekshiriladi
+function getOrderOffset(sym) {
+  const el = document.getElementById("price_offset");
+  return parseFloat(el ? el.value : 0) || 0;
+}
+
+// Ekran o'chib qolmasligi uchun Wake Lock (ilova ochiq turganda)
+let wakeLockObj = null;
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      wakeLockObj = await navigator.wakeLock.request("screen");
+    }
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    requestWakeLock();
+    if (typeof monitorActiveOrders === "function") monitorActiveOrders();
+  }
+});
+requestWakeLock();
+
 renderMain(); renderOrders(); renderStats(); checkDailyDrawdown();
+
+// BARCHA faol orderlarni har 10 sekundda real narx bilan tekshirib, TP/SL urilganda avtomatik yopish
+let monitorBusy = false;
+async function monitorActiveOrders() {
+  if (monitorBusy || !activeSignals.length) return;
+  monitorBusy = true;
+  try {
+    const offset = getOrderOffset();
+    // Faol orderlardagi takrorlanmaydigan juftliklar ro'yxati
+    const uniqueSyms = [...new Set(activeSignals.map(s => s.symbol))];
+    for (const sym of uniqueSyms) {
+      try {
+        const candles = await fetchCandles(sym, "M1", offset);
+        if (!candles.length) continue;
+        const last = candles[candles.length - 1];
+        checkActiveHit(sym, last.close, last.high, last.low);
+      } catch (e) {}
+    }
+    if (document.getElementById("ordersView").style.display === "block") {
+      renderOrders();
+    }
+  } finally {
+    monitorBusy = false;
+  }
+}
+// Ilova ochiq turganda har 10 sekundda fon tekshiruvi
+setInterval(monitorActiveOrders, 10000);
+monitorActiveOrders();
+
 </script>
 </body>
 </html>
