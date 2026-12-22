@@ -1362,15 +1362,7 @@ if (typeof runAnalyze === "function") {
     const tp1Dist = atr * cfg.tp1Mult;
     const tp2Dist = atr * cfg.tp2Mult;
 
-    if (dir === "BUY") {
-      lr.sl = +(lr.entry - slDist).toFixed(dec);
-      lr.tp1 = +(lr.entry + tp1Dist).toFixed(dec);
-      lr.tp2 = +(lr.entry + tp2Dist).toFixed(dec);
-    } else {
-      lr.sl = +(lr.entry + slDist).toFixed(dec);
-      lr.tp1 = +(lr.entry - tp1Dist).toFixed(dec);
-      lr.tp2 = +(lr.entry - tp2Dist).toFixed(dec);
-    }
+    // SL/TP o'zgartirilmaydi - 1-sahifadagi va Orderdagi narx 100% bir xil qoladi
 
     // Risk-menejment: balans va uslub risk % ga qarab lotni qayta hisoblash
     const bal = parseFloat((document.getElementById("balance") || {}).value || 100) || 100;
@@ -1545,7 +1537,7 @@ window.useSignal = function() {
   }
 
   // 1. Ekrandagi Confluence / signal kartasidan ko'rinib turgan aniq narxlarni o'qiymiz
-  const box = document.getElementById("resultBox") || document.getElementById("signalResult");
+  const box = document.getElementById("resultBox") || document.getElementById("signalResult") || document.getElementById("mainView") || document.body;
   const txt = box ? (box.innerText || box.textContent || "") : "";
 
   const domEntry = parseNumFromBox(txt, [/Entry[:\s]+([0-9]+(?:[.,][0-9]+)?)/i, /Kirish[:\s]+([0-9]+(?:[.,][0-9]+)?)/i]);
@@ -1583,6 +1575,119 @@ window.useSignal = function() {
     if (typeof renderOrders === "function") renderOrders();
   }
 };
+
+
+// === ORDERLARDA ANIQ SL/TP VA HAR 3S DA REAL JORIY NARX ===
+function fmtPrice(sym, val) {
+  const n = parseFloat(val);
+  if (isNaN(n)) return "-";
+  const dec = (sym === "EURUSD" || sym === "GBPUSD") ? 5 : 2;
+  return n.toFixed(dec);
+}
+
+// Orderlar kartasini aniq Entry / SL / TP1 / TP2 va jonli Joriy narx bilan chizish
+const _origRenderOrders = (typeof window.renderOrders === "function") ? window.renderOrders : null;
+window.renderOrders = function() {
+  if (_origRenderOrders) _origRenderOrders();
+
+  const arr = (typeof activeSignals !== "undefined" && Array.isArray(activeSignals))
+    ? activeSignals
+    : (Array.isArray(window.activeSignals) ? window.activeSignals : []);
+  if (!arr.length) return;
+
+  const box = document.getElementById("ordersList") || document.getElementById("ordersView");
+  if (!box) return;
+
+  // Har bir aktiv order kartasidagi SL/TP va Joriy narxni aniq qiymatlar bilan yangilash
+  arr.forEach(s => {
+    const id = s.id;
+    let infoEl = document.getElementById("live-order-info-" + id);
+    const cur = parseFloat(s.current_price || s.entry);
+    const entry = parseFloat(s.entry);
+    const isBuy = (s.direction || s.signal) === "BUY";
+    const diff = isBuy ? (cur - entry) : (entry - cur);
+    const color = diff >= 0 ? "#3fb950" : "#f85149";
+    const sign = diff >= 0 ? "+" : "";
+
+    const html = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12px;margin-top:6px;padding:8px;background:rgba(8,16,26,0.75);border:1px solid rgba(56,189,248,0.22);border-radius:8px;">
+        <div>Entry: <b style="color:#e6f1ff">${fmtPrice(s.symbol, s.entry)}</b></div>
+        <div>Joriy: <b style="color:${color}">${fmtPrice(s.symbol, cur)} (${sign}${diff.toFixed(s.symbol === "EURUSD" || s.symbol === "GBPUSD" ? 5 : 2)})</b></div>
+        <div>SL: <b style="color:#f85149">${fmtPrice(s.symbol, s.sl)}</b></div>
+        <div>TP1: <b style="color:#3fb950">${fmtPrice(s.symbol, s.tp1)}</b></div>
+        ${s.tp2 ? `<div>TP2: <b style="color:#22d3ee">${fmtPrice(s.symbol, s.tp2)}</b></div>` : ""}
+        <div>Lot: <b style="color:#facc15">${s.lot || 0.01}</b></div>
+      </div>
+    `;
+
+    if (infoEl) {
+      infoEl.innerHTML = html;
+    } else {
+      // Agar alohida konteyner bo'lmasa, ordersView boshiga qulay panel qo'shmaymiz —
+      // faqat mavjud order kartasiga biriktiramiz
+      const wrap = document.createElement("div");
+      wrap.id = "live-order-info-" + id;
+      wrap.innerHTML = html;
+      const cards = box.querySelectorAll(".card, .order-card");
+      const idx = arr.indexOf(s);
+      if (cards[idx]) cards[idx].appendChild(wrap);
+    }
+  });
+};
+
+// Har 3 sekundda barcha aktiv orderlarning joriy narxini real API dan yangilash
+let _orderPriceBusy = false;
+async function liveOrderPriceLoop() {
+  if (_orderPriceBusy || document.visibilityState !== "visible") return;
+  const arr = (typeof activeSignals !== "undefined" && Array.isArray(activeSignals))
+    ? activeSignals
+    : (Array.isArray(window.activeSignals) ? window.activeSignals : []);
+  if (!arr.length) return;
+
+  _orderPriceBusy = true;
+  try {
+    const syms = [...new Set(arr.map(s => s.symbol))];
+    const prices = {};
+
+    for (const sym of syms) {
+      if (sym === "XAUUSD") {
+        try {
+          const r = await fetch("https://api.gold-api.com/price/XAU");
+          const j = await r.json();
+          const p = parseFloat(j.price);
+          if (!isNaN(p) && p > 1000) prices[sym] = +p.toFixed(2);
+        } catch (e) {}
+      } else if (typeof fetchCandles === "function") {
+        try {
+          const cs = await fetchCandles(sym, "M1", 0);
+          if (cs && cs.length) prices[sym] = cs[cs.length - 1].close;
+        } catch (e) {}
+      }
+    }
+
+    let changed = false;
+    arr.forEach(s => {
+      if (prices[s.symbol] !== undefined) {
+        const p = prices[s.symbol];
+        // Noto'g'ri API narxidan himoya (10% dan katta sakrash bo'lmasin)
+        if (s.entry && Math.abs(p - s.entry) / s.entry > 0.10) return;
+        s.current_price = p;
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      if (typeof saveStore === "function") saveStore();
+      const ordersView = document.getElementById("ordersView");
+      if (ordersView && ordersView.style.display !== "none") {
+        window.renderOrders();
+      }
+    }
+  } finally {
+    _orderPriceBusy = false;
+  }
+}
+setInterval(liveOrderPriceLoop, 3000);
 
 </script>
 </body>
