@@ -1523,6 +1523,67 @@ setTimeout(() => {
 
 setInterval(bgSignalLoop60, 60000);
 
+
+// === CONFLUENCE SIGNAL VA ORDER NARXLARINI 100% BIR XIL QILISH ===
+function parseNumFromBox(text, patterns) {
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (m && m[1]) {
+      const val = parseFloat(m[1].replace(",", "."));
+      if (!isNaN(val) && val > 0) return val;
+    }
+  }
+  return null;
+}
+
+const _prevUseSignal = window.useSignal;
+window.useSignal = function() {
+  const lr = window.lastResult || (typeof lastResult !== "undefined" ? lastResult : null);
+  if (!lr) {
+    alert("Avval Analiz tugmasini bosing!");
+    return;
+  }
+
+  // 1. Ekrandagi Confluence / signal kartasidan ko'rinib turgan aniq narxlarni o'qiymiz
+  const box = document.getElementById("resultBox") || document.getElementById("signalResult");
+  const txt = box ? (box.innerText || box.textContent || "") : "";
+
+  const domEntry = parseNumFromBox(txt, [/Entry[:\s]+([0-9]+(?:[.,][0-9]+)?)/i, /Kirish[:\s]+([0-9]+(?:[.,][0-9]+)?)/i]);
+  const domSL    = parseNumFromBox(txt, [/\bSL[:\s]+([0-9]+(?:[.,][0-9]+)?)/i, /Stop\s*Loss[:\s]+([0-9]+(?:[.,][0-9]+)?)/i]);
+  const domTP1   = parseNumFromBox(txt, [/\bTP1[:\s]+([0-9]+(?:[.,][0-9]+)?)/i, /\bTP[:\s]+([0-9]+(?:[.,][0-9]+)?)/i]);
+  const domTP2   = parseNumFromBox(txt, [/\bTP2[:\s]+([0-9]+(?:[.,][0-9]+)?)/i]);
+
+  // 2. Agar ekranda narx bo'lsa, lastResult ni o'sha aniq narxlarga majburan tenglashtiramiz
+  const finalEntry = domEntry !== null ? domEntry : parseFloat(lr.entry);
+  const finalSL    = domSL    !== null ? domSL    : parseFloat(lr.sl);
+  const finalTP1   = domTP1   !== null ? domTP1   : parseFloat(lr.tp1);
+  const finalTP2   = domTP2   !== null ? domTP2   : parseFloat(lr.tp2);
+
+  lr.entry = finalEntry;
+  lr.sl = finalSL;
+  lr.tp1 = finalTP1;
+  lr.tp2 = finalTP2;
+  window.lastResult = lr;
+  if (typeof lastResult !== "undefined") lastResult = lr;
+
+  // 3. Orderni aynan shu qiymatlar bilan qo'shamiz
+  if (typeof _prevUseSignal === "function") {
+    _prevUseSignal();
+  }
+  // Oxirgi qo'shilgan orderni ham 100% tekshirib bir xil qilib qo'yamiz
+  const arr = (typeof activeSignals !== "undefined" && Array.isArray(activeSignals))
+    ? activeSignals
+    : (Array.isArray(window.activeSignals) ? window.activeSignals : null);
+  if (arr && arr.length) {
+    arr[0].entry = finalEntry;
+    arr[0].sl = finalSL;
+    arr[0].tp1 = finalTP1;
+    arr[0].tp2 = finalTP2;
+    if (typeof saveStore === "function") saveStore();
+    if (typeof renderOrders === "function") renderOrders();
+  }
+};
+
 </script>
 </body>
 </html>
