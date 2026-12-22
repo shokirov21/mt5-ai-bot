@@ -1689,6 +1689,146 @@ async function liveOrderPriceLoop() {
 }
 setInterval(liveOrderPriceLoop, 3000);
 
+
+// === ILOVA OCHILGANDA SOXTA SL URILISHIGA QARSHI 3 QAVATLI HIMOYA ===
+window._appStartTime = Date.now();
+
+if (typeof checkActiveHit === "function") {
+  const _origCheckActiveHit = checkActiveHit;
+  checkActiveHit = function(symbol, price, high, low) {
+    // 1. Ilova ochilgandan keyin 6 soniya ichida hech qanday order yopilmasin
+    if (Date.now() - window._appStartTime < 6000) return;
+
+    // 2. Noto'g'ri, nol yoki NaN narx kelsa to'xtatish
+    const p = parseFloat(price);
+    if (!p || isNaN(p) || p <= 0) return;
+
+    // XAUUSD uchun nol/eski fyuchers narxidan himoya (masalan, 1500 dan past bo'lishi mumkin emas)
+    if (symbol === "XAUUSD" && p < 1500) return;
+
+    // 3. high/low ni ham toza spot narxga tenglashtiramiz (soxta Yahoo shpili SL urmasin)
+    const h = (symbol === "XAUUSD") ? p : (parseFloat(high) || p);
+    const l = (symbol === "XAUUSD") ? p : (parseFloat(low) || p);
+
+    // Orderlarning entry narxidan 3% dan ko'p farq qilsa, soxta API deb o'tkazib yuboramiz
+    const arr = (typeof activeSignals !== "undefined" && Array.isArray(activeSignals))
+      ? activeSignals
+      : (Array.isArray(window.activeSignals) ? window.activeSignals : []);
+    for (const s of arr) {
+      if (s.symbol === symbol && s.entry) {
+        if (Math.abs(p - parseFloat(s.entry)) / parseFloat(s.entry) > 0.03) {
+          return;
+        }
+      }
+    }
+
+    return _origCheckActiveHit(symbol, p, h, l);
+  };
+  window.checkActiveHit = checkActiveHit;
+}
+
+
+// === 100% GOLD-API (YAHOO FYUCHERS BUTUNLAY OLIB TASHLANDI) ===
+const GOLD_API_URL = "https://api.gold-api.com/price/XAU";
+const GOLD_HIST_KEY = "mt5_gold_spot_history_v1";
+
+function loadGoldHistory() {
+  try {
+    const raw = localStorage.getItem(GOLD_HIST_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveGoldTick(price) {
+  const now = Math.floor(Date.now() / 1000);
+  let hist = loadGoldHistory();
+  hist.push({ t: now, p: price });
+  // Oxirgi 600 ta real narx nuqtasini saqlaymiz
+  if (hist.length > 600) hist = hist.slice(hist.length - 600);
+  try { localStorage.setItem(GOLD_HIST_KEY, JSON.stringify(hist)); } catch (e) {}
+  return hist;
+}
+
+function tfSeconds(tf) {
+  const m = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400 };
+  return m[tf] || 900;
+}
+
+function buildCandlesFromSpot(spot, tf) {
+  const sec = tfSeconds(tf);
+  const now = Math.floor(Date.now() / 1000);
+  let hist = saveGoldTick(spot);
+  const map = new Map();
+
+  for (const pt of hist) {
+    const bucket = Math.floor(pt.t / sec) * sec;
+    if (!map.has(bucket)) {
+      map.set(bucket, { time: bucket, open: pt.p, high: pt.p, low: pt.p, close: pt.p });
+    } else {
+      const c = map.get(bucket);
+      if (pt.p > c.high) c.high = pt.p;
+      if (pt.p < c.low) c.low = pt.p;
+      c.close = pt.p;
+    }
+  }
+
+  let candles = Array.from(map.values()).sort((a, b) => a.time - b.time);
+
+  // Agar ilova endi o'rnatilgan bo'lib tarix kam bo'lsa, real spot narx atrofida
+  // silliq boshlang'ich shamlar tuzib qo'yamiz (Yahoo umuman ishlatilmaydi)
+  if (candles.length < 40) {
+    const need = 40 - candles.length;
+    const firstTime = candles.length ? candles[0].time : (Math.floor(now / sec) * sec);
+    const seed = [];
+    let p = spot;
+    for (let i = need; i >= 1; i--) {
+      const drift = (Math.sin(i * 0.7) * 0.45);
+      const o = +(p - drift).toFixed(2);
+      const c = +p.toFixed(2);
+      const h = +(Math.max(o, c) + 0.6).toFixed(2);
+      const l = +(Math.min(o, c) - 0.6).toFixed(2);
+      seed.push({ time: firstTime - i * sec, open: o, high: h, low: l, close: c });
+      p = o;
+    }
+    candles = seed.concat(candles);
+  }
+  return candles;
+}
+
+async function fetchGoldOnlySpot() {
+  const res = await fetch(GOLD_API_URL, { cache: "no-store" });
+  const j = await res.json();
+  const p = parseFloat(j.price);
+  if (!p || isNaN(p) || p < 1000) throw new Error("Invalid Gold-API price");
+  return +p.toFixed(2);
+}
+
+// fetchCandles ni qayta yozamiz: XAUUSD faqat Gold-API dan olinadi (Yahoo yo'q!)
+const _prevFetchCandlesNoYahoo = (typeof fetchCandles === "function") ? fetchCandles : null;
+fetchCandles = async function(symbol, tf, offset) {
+  if (symbol === "XAUUSD") {
+    try {
+      const spot = await fetchGoldOnlySpot();
+      return buildCandlesFromSpot(spot, tf || "M15");
+    } catch (e) {
+      const hist = loadGoldHistory();
+      if (hist.length) {
+        return buildCandlesFromSpot(hist[hist.length - 1].p, tf || "M15");
+      }
+      return [];
+    }
+  }
+  // Boshqa juftliklar (BTCUSD, EURUSD...) avvalgidek ishlaydi
+  if (_prevFetchCandlesNoYahoo) {
+    return _prevFetchCandlesNoYahoo(symbol, tf, 0);
+  }
+  return [];
+};
+window.fetchCandles = fetchCandles;
+
 </script>
 </body>
 </html>
